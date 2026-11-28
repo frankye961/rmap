@@ -1,28 +1,20 @@
 //! IPv4 SYN discovery: prepare a probe, send it, then process matching replies.
 
-use std::net::Ipv4Addr;
 use std::net::{SocketAddr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
 use socket2::Socket;
 use tokio::io::unix::AsyncFd;
 
-use crate::mapper::syn::map_syn_result;
+use crate::mapper::scan_result::map_probe_failure;
 use crate::model::syn::{SynProbe, TcpReply};
-use crate::model::{PortStatus, ScanResult};
+use crate::model::{PortStatus, ScanMode, ScanResult};
 
 mod constants;
 mod packet;
 use constants::{SYN_WINDOW, TCP_HEADER_BYTES};
 mod reply;
 mod socket;
-
-/// Fail before scheduling ports if raw socket setup is unavailable. No packets sent.
-pub(super) fn check_available() -> Result<(), String> {
-    socket::prepare_raw_tcp_socket(Ipv4Addr::UNSPECIFIED)
-        .map(|_| ())
-        .map_err(socket::raw_socket_error)
-}
 
 /// Own the reservation and registered raw socket for the entire probe lifetime.
 struct PreparedProbe {
@@ -36,7 +28,7 @@ pub(super) async fn scan_port(target: SocketAddr, timeout: Duration) -> ScanResu
     let started = Instant::now();
     let prepared = match prepare_probe(target) {
         Ok(prepared) => prepared,
-        Err(error) => return unknown_result(target, started.elapsed(), error),
+        Err(error) => return map_probe_failure(target, ScanMode::Syn, started.elapsed(), error),
     };
     let deadline = tokio::time::Instant::now() + timeout;
     let socket = &prepared.socket;
@@ -44,8 +36,9 @@ pub(super) async fn scan_port(target: SocketAddr, timeout: Duration) -> ScanResu
     if let Err(error) =
         socket::send_tcp_header(socket, &prepared.header, *probe.destination.ip(), deadline).await
     {
-        return unknown_result(
+        return map_probe_failure(
             target,
+            ScanMode::Syn,
             started.elapsed(),
             format!("Failed to send SYN probe: {error}"),
         );
@@ -98,10 +91,6 @@ fn prepare_probe(target: SocketAddr) -> Result<PreparedProbe, String> {
 /// Obtain a sequence number from the operating system's random source.
 fn generate_sequence_number() -> Result<u32, getrandom::Error> {
     getrandom::u32()
-}
-
-fn unknown_result(target: SocketAddr, elapsed: Duration, error: String) -> ScanResult {
-    map_syn_result(target, PortStatus::Unknown, elapsed, Some(error), None)
 }
 
 /// Cleanup cannot erase the measured state; reply validation is the caller's job.

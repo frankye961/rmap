@@ -8,7 +8,7 @@ use super::AckProbe;
 use super::constants::FLAG_RST;
 use crate::model::syn::{ParsedIpv4Packet, TcpReply};
 use crate::model::{PortStatus, ScanMode, ScanResult};
-use crate::scan::raw_tcp::packet::{parse_ipv4_packet, parse_tcp_reply};
+use crate::scan::raw_tcp::packet::{parse_ipv4_packet, parse_tcp_reply, reply_matches_endpoints};
 use crate::scan::raw_tcp::socket::check_deadline;
 
 /// Reuse IPv4/TCP validation, then match and classify the parsed response.
@@ -37,19 +37,7 @@ pub(super) fn match_ack_reply(
     _packet: &ParsedIpv4Packet<'_>,
     _reply: &TcpReply,
 ) -> Result<bool, String> {
-    if _packet.source != *_probe.destination.ip() {
-        return Ok(false);
-    }
-
-    if _packet.destination != *_probe.source.ip() {
-        return Ok(false);
-    }
-
-    if _reply.source_port != _probe.destination.port() {
-        return Ok(false);
-    }
-
-    if _reply.destination_port != _probe.source.port() {
+    if !reply_matches_endpoints(_probe.source, _probe.destination, _packet, _reply) {
         return Ok(false);
     }
 

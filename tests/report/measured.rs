@@ -38,6 +38,80 @@ fn ack_results() -> Vec<ScanResult> {
     .collect()
 }
 
+fn fin_results() -> Vec<ScanResult> {
+    [
+        PortStatus::OpenOrFiltered,
+        PortStatus::Closed,
+        PortStatus::Unknown,
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, status)| {
+        let mut result = ScanResult::new(index as u16 + 1, ScanMode::Fin, status, Duration::ZERO);
+        match status {
+            PortStatus::OpenOrFiltered => {
+                result.error = Some("No matching TCP response before FIN deadline".into())
+            }
+            PortStatus::Closed => result.observation = Some("Matching TCP RST/ACK received".into()),
+            _ => result.error = Some("fixture local FIN failure".into()),
+        }
+        result
+    })
+    .collect()
+}
+
+#[test]
+fn fin_cli_filtering_keeps_candidates_and_counts_closed_and_failed_probes() {
+    let results = fin_results();
+    for (ports, filtered) in [("1-3", true), ("1,2,3", false)] {
+        let args = ["--fin", "--target", "192.0.2.21", "--ports", ports].map(String::from);
+        let config = crate::cli::parse_cli(&args).unwrap();
+        let mut output = Vec::new();
+        super::write_results(
+            &mut output,
+            &config.target[0],
+            &results,
+            config.open_only,
+            config.mode,
+        )
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert_eq!(config.open_only, filtered);
+        assert!(output.contains("Method: TCP FIN"));
+        assert!(output.contains("1/tcp"));
+        assert_eq!(output.contains("2/tcp"), !filtered);
+        assert_eq!(output.contains("3/tcp"), !filtered);
+        assert!(
+            output.contains(
+                "FIN summary: 1 open|filtered; 1 closed; 1 undetermined; ports scanned: 3."
+            )
+        );
+        assert!(output.contains("silence does not confirm an open port or filtering"));
+        assert!(output.contains("Example failure: fixture local FIN failure"));
+        assert!(!output.contains("No open ports"));
+        assert!(!output.contains("Open ports shown"));
+        assert!(!output.contains("UDP"));
+    }
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0].status, PortStatus::OpenOrFiltered);
+    assert_eq!(results[1].status, PortStatus::Closed);
+    assert_eq!(results[2].status, PortStatus::Unknown);
+}
+
+#[test]
+fn empty_or_closed_fin_reports_do_not_claim_that_no_open_ports_exist() {
+    let results = fin_results();
+    for results in [&[][..], &results[1..2], &results[1..]] {
+        let mut output = Vec::new();
+        super::write_results(&mut output, "192.0.2.21", results, true, ScanMode::Fin).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("Method: TCP FIN"));
+        assert!(output.contains("FIN summary: 0 open|filtered;"));
+        assert!(!output.contains("No open ports"));
+        assert!(!output.contains("Open ports shown"));
+    }
+}
+
 #[test]
 fn ack_reports_keep_reset_rows_and_count_hidden_timeouts_and_local_failures() {
     let results = ack_results();

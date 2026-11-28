@@ -6,7 +6,7 @@ use super::constants::{
     TCP_HEADER_BYTES,
 };
 use crate::model::syn::{ParsedIpv4Packet, TcpReply};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 
 /// Encode a TCP port in network byte order.
 pub(in crate::scan) fn port_to_bytes(_port: u16) -> Result<[u8; 2], String> {
@@ -32,6 +32,19 @@ pub(in crate::scan) fn write_ports(
     _header[2..4].copy_from_slice(&destination_bytes);
 
     Ok(())
+}
+
+/// Match the reversed endpoints shared by all raw-TCP replies; flags and sequence rules stay per-method.
+pub(in crate::scan) fn reply_matches_endpoints(
+    source: SocketAddrV4,
+    destination: SocketAddrV4,
+    packet: &ParsedIpv4Packet<'_>,
+    reply: &TcpReply,
+) -> bool {
+    packet.source == *destination.ip()
+        && packet.destination == *source.ip()
+        && reply.source_port == destination.port()
+        && reply.destination_port == source.port()
 }
 
 /// Validate IPv4 version, IHL, total length, header checksum, protocol, and

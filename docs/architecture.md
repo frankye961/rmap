@@ -1,11 +1,13 @@
 # Architecture
 
-Version **0.6.0** combines bounded TCP SMB2 and NFSv3 identification, portmapper v2
+Version **0.7.0** combines bounded TCP SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
 and SMTP recognition. The
 IPv4 SYN pipeline continues to perform port discovery without application
 identification. A separate ACK pipeline now reports validated reset reachability
 as `unfiltered`, without inferring a listening service.
+FIN probing is also available, retaining matching resets as closed and silence
+as open|filtered without inferring an open service.
 
 NFSv3 NULL identification runs on selected, confirmed-open
 TCP port 2049 through the same bounded RPC exchange. See the
@@ -17,7 +19,7 @@ optional AI interpretation. Planned assessment context, connectivity-policy
 evaluation, and cross-run comparison will build on these boundaries; they are
 not implemented in this release. See [research direction](research.md).
 
-rmap is a Rust network scanner inspired by Nmap, with optional AI research into observed services, possible CVEs, and public exploit references. It scans selected ports concurrently through bounded Tokio tasks for each unique IPv4 target using TCP connect, raw TCP SYN/ACK probes, or empty UDP probes. Hosts are processed sequentially.
+rmap is a Rust network scanner inspired by Nmap, with optional AI research into observed services, possible CVEs, and public exploit references. It scans selected ports concurrently through bounded Tokio tasks for each unique IPv4 target using TCP connect, raw TCP SYN, ACK, or FIN probes, or empty UDP probes. Hosts are processed sequentially.
 
 ## Flow through the application
 
@@ -30,6 +32,7 @@ flowchart TD
     Pool --> UDP[udp.rs: empty UDP probes]
     Pool --> SYN[syn module: raw SYN and validated reply loop]
     Pool --> ACK[ack module: raw ACK and validated reset correlation]
+    Pool --> FIN[fin module: raw FIN and bounded reset matching]
     TCP --> HTTP[http.rs: HEAD probes on open HTTP and HTTPS candidate ports]
     TCP --> RPC[rpc.rs: bounded NULL probe on open TCP port 111]
     TCP --> NFS[nfs.rs: NFSv3 NULL probe on open TCP port 2049]
@@ -42,6 +45,7 @@ flowchart TD
     UDP --> Results
     SYN --> Results
     ACK --> Results
+    FIN --> Results
     Results --> Report[Measured console report]
     Results --> AI[Optional AI service with --ai]
     Local[Optional local advisory file] --> AI
@@ -66,7 +70,11 @@ See the [project layout](project-layout.md) for the complete tree and constants 
 | --- | --- |
 | `src/cli/mod.rs` | Validate input; default to TCP, ports 1–65535, 1000 ms, and 256 concurrent probes; reject conflicting transport flags |
 | `src/cli/config.rs` | Validated `CliConfig` settings, including concurrency and open-only reporting selection |
-| `src/scan/mod.rs` | Dispatch TCP connect, SYN, ACK, or UDP through one entry point |
+| `src/scan/mod.rs` | Dispatch TCP connect, SYN, ACK, FIN, or UDP through one entry point |
+| `src/scan/raw_tcp/packet.rs` | Shared byte encoding, IPv4/TCP validation, and reversed endpoint checks; correlation rules stay in method modules |
+| `src/scan/raw_tcp/socket.rs` | Common raw-socket preflight, readiness, and bounded packet I/O |
+| `src/scan/fin/mod.rs` | Retain FIN probe resources and coordinate sending and bounded reply handling |
+| `src/mapper/scan_result.rs` | Preserve method, transport, timing, and diagnostics for local probe failures |
 | `src/scan/syn/mod.rs` | Prepare and own probe resources; send and orchestrate response handling |
 | `src/scan/syn/packet.rs` | Pure byte construction, IPv4/TCP parsing, and checksums |
 | `src/scan/syn/reply.rs` | Match, classify, handle deadlines, and preserve results on cleanup failure |
@@ -102,7 +110,7 @@ Protocol parsers retain their format-specific rules. Shared byte operations live
 
 ## Shared types
 
-- `ScanMode` selects TCP connect, SYN, or UDP. Its transport mapping labels SYN results as TCP. Omitted mode flags default to TCP connect.
+- `ScanMode` selects TCP connect, SYN, ACK, FIN, or UDP. Its transport mapping labels SYN, ACK, and FIN results as TCP. Omitted mode flags default to TCP connect.
 - `PortStatus` represents open, closed, tentative filtered, open or filtered, or undetermined outcomes.
 - `ServiceInformation` stores the identified protocol label, transport, optional product and version, and optional banner comments. Banner comments are separate from the read stop reason in `ScanResult.observation`.
 - `ScanResult` records the selected port and transport, outcome, elapsed time, optional service label, error, observation, and collected banner bytes. Passive banner bytes and the reason reading stopped are stored separately; reporting generates a bounded preview without changing the stored data. Its optional `rpc_mappings` field holds advertised registrations from successful DUMP enumeration separately from those measurements.
@@ -283,9 +291,41 @@ AI is disabled unless explicitly requested. DeepSeek receives at most eight meas
 
 The tool captures actual returned source links separately from the model's answer. Snippets and banners are untrusted data. The prompt requires applicability checks and citations, but model conclusions remain interpretations. A source link does not prove the model has interpreted it correctly or that a target is vulnerable.
 
+## Shared mechanics and method boundaries
+
+SYN, ACK, and FIN use one raw-TCP availability check before scheduling. They
+also share reversed IP/port matching and a local-failure mapper. The mapper
+preserves the requested method, derives transport, and keeps the original
+diagnostic while leaving service fields empty. Worker task failures use the
+same mapper.
+
+Each method retains its own flag checks, sequence/acknowledgment correlation,
+classification, receive-loop deadline behaviour, and observation wording.
+SYN-only reset cleanup stays in SYN. No generic scanner framework, new trait
+hierarchy, or external dependency is introduced. Existing method-specific
+packet fixtures and error-path tests protect these boundaries.
+
+## FIN response processing
+
+`--fin` works alone or with `--tcp`, excluding UDP and other raw techniques.
+The dispatcher performs a raw-socket preflight, then schedules `fin::scan_port`
+with the same bounded worker and two-descriptor budget as SYN/ACK. The FIN
+header carries no payload or ACK flag; its random sequence number and reversed
+endpoints correlate a received RST/ACK using wrapping sequence-plus-one
+arithmetic. Shared parsers validate IPv4/TCP length and checksums first.
+
+The receive loop ignores malformed/unrelated traffic, yields between discarded
+packets, and preserves a single deadline. A matching reset is Closed; receive
+timeout is OpenOrFiltered; local failures are Unknown. Results retain FIN as
+the method and TCP as transport, timing, and separate observation/error text.
+No application banner or cleanup exchange runs. Range reports show uncertain
+candidates with summary counts, and optional AI instructions retain the same
+uncertainty. Offline fixtures cover this flow; live interoperability, ICMP
+interpretation, and retransmission policies remain outside this work.
+
 ## ACK response processing
 
-`--ack` works alone or with `--tcp`; it cannot be combined with `--syn` or `--udp`.
+`--ack` works alone or with `--tcp`; it cannot be combined with `--syn`, `--fin`, or `--udp`.
 `ScanMode::Ack` identifies the method, while `ScanResult.transport` remains TCP.
 The scanner checks raw-socket availability before scheduling and budgets two
 descriptors per probe, like SYN. The ACK entry point retains a TCP source-port

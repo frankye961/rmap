@@ -16,13 +16,14 @@ pub enum ScanMode {
     Udp,
     Syn,
     Ack,
+    Fin,
 }
 
 impl ScanMode {
-    /// SYN and ACK are scan techniques over TCP, not separate transport protocols.
+    /// SYN, ACK, and FIN are scan techniques over TCP, not separate transport protocols.
     pub fn transport(self) -> Self {
         match self {
-            Self::Syn | Self::Ack => Self::Tcp,
+            Self::Syn | Self::Ack | Self::Fin => Self::Tcp,
             mode => mode,
         }
     }
@@ -33,6 +34,7 @@ impl ScanMode {
             Self::Udp => "udp",
             Self::Syn => "syn",
             Self::Ack => "ack",
+            Self::Fin => "fin",
         }
     }
 }
@@ -80,7 +82,7 @@ pub enum PortStatus {
     Closed,
     /// Tentative label for a connection timeout; filtering is not proven.
     Filtered,
-    /// No UDP response; the port may be open or filtered.
+    /// No matching response to a UDP or FIN probe; the port may be open or filtered.
     OpenOrFiltered,
     Unknown,
     /// A matching ACK-probe reset; does not establish whether a service is listening.

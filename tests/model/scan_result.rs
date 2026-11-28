@@ -11,6 +11,7 @@ fn preserves_scan_method_while_normalizing_transport_for_all_modes() {
         (ScanMode::Udp, ScanMode::Udp, PortStatus::OpenOrFiltered),
         (ScanMode::Syn, ScanMode::Tcp, PortStatus::Closed),
         (ScanMode::Ack, ScanMode::Tcp, PortStatus::Unfiltered),
+        (ScanMode::Fin, ScanMode::Tcp, PortStatus::OpenOrFiltered),
     ] {
         let elapsed = Duration::from_millis(37);
         let result = ScanResult::new(1883, method, status, elapsed);
@@ -24,4 +25,5 @@ fn preserves_scan_method_while_normalizing_transport_for_all_modes() {
         assert_eq!(result.port, 1883);
         assert_eq!(result.elapsed, elapsed);
     }
+    assert_eq!(ScanMode::Fin.as_str(), "fin");
 }

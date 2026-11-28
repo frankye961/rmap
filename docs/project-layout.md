@@ -23,6 +23,7 @@ src/
 │   ├── smb/{mod,header,body}.rs Structured SMB2 request data
 │   └── syn.rs                  Original probe and parsed reply data
 ├── mapper/
+│   ├── scan_result.rs          Common local-failure mapping with retained scan method
 │   ├── service_information.rs  Construct/apply parsed service data
 │   └── syn.rs                  Map SYN measurements into ScanResult
 ├── scan/
@@ -30,6 +31,7 @@ src/
 │   ├── worker.rs               Bounded tasks and ordered results
 │   ├── resources.rs            Descriptor budgeting
 │   ├── ack/{mod,constants,packet,probe,reply}.rs  TCP ACK preparation and observations
+│   ├── fin/{mod,constants,packet,probe,reply}.rs  TCP FIN probes and uncertain outcomes
 │   ├── raw_tcp/{mod,constants,checksum,packet,socket}.rs  Shared raw TCP support
 │   ├── identify.rs             Passive SSH/HTTP/FTP/SMTP recognition
 │   ├── http.rs                 HTTP/HTTPS HEAD probes and header parsing

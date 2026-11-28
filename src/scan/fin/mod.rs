@@ -1,12 +1,14 @@
-//! Scaffolding for TCP FIN scanning within the existing scanner.
-//!
-//! This module is compiled, but has no scan implementation or CLI option yet.
-//! Reuse shared raw_tcp mechanics when adding packet construction and probe I/O.
-
+use self::probe::prepare_probe;
+use self::reply::finish_fin_probe;
+use crate::mapper::scan_result::map_probe_failure;
+use crate::model::{ScanMode, ScanResult};
 use crate::scan::raw_tcp::constants::TCP_HEADER_BYTES;
+use crate::scan::raw_tcp::socket::{receive_raw_packet, send_tcp_header};
 use socket2::Socket;
-use std::net::SocketAddrV4;
+use std::net::{SocketAddr, SocketAddrV4};
+use std::time::{Duration, Instant};
 use tokio::io::unix::AsyncFd;
+use tokio::time::Instant as Deadline;
 
 mod constants;
 mod packet;
@@ -26,3 +28,46 @@ pub(super) struct PreparedProbe {
     pub header: [u8; TCP_HEADER_BYTES],
     pub socket: AsyncFd<Socket>,
 }
+
+/// Keep both sockets alive while sending and receiving under the same deadline.
+pub(super) async fn scan_port(_target: SocketAddr, _timeout: Duration) -> ScanResult {
+    let _started = Instant::now();
+    let _prepared = match prepare_probe(_target) {
+        Ok(_prepared) => _prepared,
+        Err(_error) => {
+            return map_probe_failure(_target, ScanMode::Fin, _started.elapsed(), _error);
+        }
+    };
+    let _deadline = Deadline::now() + _timeout;
+    let _socket = &_prepared.socket;
+    let _probe = &_prepared.probe;
+
+    if let Err(_error) = send_tcp_header(
+        _socket,
+        &_prepared.header,
+        *_probe.destination.ip(),
+        _deadline,
+    )
+    .await
+    {
+        return map_probe_failure(
+            _target,
+            ScanMode::Fin,
+            _started.elapsed(),
+            format!("Failed to send FIN probe: {_error}"),
+        );
+    }
+
+    match finish_fin_probe(_probe, _started, _deadline, |_deadline| {
+        receive_raw_packet(_socket, _deadline)
+    })
+    .await
+    {
+        Ok(_result) => _result,
+        Err(_error) => map_probe_failure(_target, ScanMode::Fin, _started.elapsed(), _error),
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/scan/fin_flow.rs"]
+mod tests;

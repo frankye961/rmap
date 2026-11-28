@@ -14,7 +14,7 @@ limits the list to 128 entries. The two RPC exchanges run sequentially after
 the initial TCP measurement, so total identification may use two timeout budgets.
 Enumeration failure preserves `rpcbind` and the initial open-port result. Listed
 endpoints are not automatically probed or counted as measured open ports.
-UDP, SYN and ACK modes do not perform these probes.
+UDP, SYN, ACK, and FIN modes do not perform these probes.
 See [RPC learning notes](rpc-identification.md).
 
 Confirmed-open TCP port 2049 automatically receives an NFSv3 NULL probe, even
@@ -60,17 +60,18 @@ rmap --help
 Cargo's installation directory, usually `~/.cargo/bin`, must be on `PATH`. Reinstall after source changes when invoking the installed `rmap`; building the project alone does not update that executable.
 
 After installation, `rmap --help` prints the startup banner with version
-`v0.6.0` without starting a scan. The same check can be made directly with
+`v0.7.0` without starting a scan. The same check can be made directly with
 `./target/release/rmap --help`.
 
 ## CLI options
 
 | Option | Meaning |
 | --- | --- |
-| `--tcp` | Select TCP; normal connect scanning unless `--syn` or `--ack` is also supplied (TCP is the default) |
+| `--tcp` | Select TCP; normal connect scanning unless `--syn`, `--ack`, or `--fin` is also supplied (TCP is the default) |
 | `--udp` | Send an empty UDP probe to each selected port and wait for a response |
 | `--syn` | Run IPv4 TCP SYN discovery using Linux raw sockets; requires `CAP_NET_RAW`, no banner grabbing |
 | `--ack` | Run IPv4 TCP ACK reachability probes; matching resets are `unfiltered`, not evidence of a listening service; requires `CAP_NET_RAW`, no banner grabbing |
+| `--fin` | Run IPv4 TCP FIN probes; matching RST/ACK is `closed`, silence is `open\|filtered`; requires `CAP_NET_RAW`, no banner grabbing |
 | `--target TARGET[,TARGET...]` | IPv4 addresses and CIDR subnets; at most 4,096 unique targets, deduplicated in first-occurrence order; hostnames and IPv6 are not accepted |
 | `--ports LIST` | Comma-separated ports and inclusive ranges, such as `22,80-82,443`; omitting it selects all ports from 1 through 65535 |
 | `--exclude-ports LIST` | Ports and inclusive ranges to remove from an earlier explicit `--ports` list; may be given once and must leave at least one selected port |
@@ -79,12 +80,36 @@ After installation, `rmap --help` prints the startup banner with version
 | `--ai` | Request DeepSeek interpretation after the scan report |
 | `--help`, `-h` | Show command syntax without scanning |
 
-Only `--target` is required. Without a transport flag, rmap uses TCP. Without `--ports`, it selects ports 1–65535. Without `--timeout-ms`, it uses 1000 ms. `--tcp` and `--udp` cannot be combined or repeated. `--syn` and `--ack` each work alone or with `--tcp` in either order; neither may be repeated or combined with the other or `--udp`. Explicit `--ports` and `--timeout-ms` flags still require valid, nonempty values; invalid input stops the run before any connection attempt.
+Only `--target` is required. Without a transport flag, rmap uses TCP. Without `--ports`, it selects ports 1–65535. Without `--timeout-ms`, it uses 1000 ms. `--tcp` and `--udp` cannot be combined or repeated. Each of `--syn`, `--ack`, and `--fin` works alone or with `--tcp` in either order; techniques cannot be combined, repeated, or used with `--udp`. Explicit `--ports` and `--timeout-ms` flags still require valid, nonempty values; invalid input stops the run before any connection attempt.
 
 
-## Select TCP connect, TCP SYN, TCP ACK, or UDP
+## Select TCP connect, TCP SYN, TCP ACK, TCP FIN, or UDP
 
-Only `--target` is required; it accepts a comma-separated list of numeric IPv4 addresses and CIDR subnets. Omit the mode flags to use TCP connect, or select `--udp`, `--syn`, or `--ack` explicitly. `--tcp` and `--udp` cannot be combined or repeated. `--syn` or `--ack` works alone or with `--tcp` in either order; they cannot be combined with each other or `--udp`, or repeated. Omit `--timeout-ms` to use 1000 milliseconds, or supply a positive integer to override it. Optionally select comma-separated ports and inclusive ranges from 1 through 65535 with `--ports`, for example `22,80-82,443`. Omitting `--ports` selects all 65535 ports in ascending order. An explicitly empty value or a `--ports` flag without a value is rejected. Hostnames and IPv6 are not accepted. Probes run concurrently, with up to 256 active tasks by default. The final report preserves the supplied port order, regardless of completion order.
+Only `--target` is required; it accepts a comma-separated list of numeric IPv4 addresses and CIDR subnets. Omit the mode flags to use TCP connect, or select `--udp`, `--syn`, `--ack`, or `--fin` explicitly. `--tcp` and `--udp` cannot be combined or repeated. Each of `--syn`, `--ack`, and `--fin` works alone or with `--tcp` in either order; techniques cannot be combined, repeated, or used with `--udp`. Omit `--timeout-ms` to use 1000 milliseconds, or supply a positive integer to override it. Optionally select comma-separated ports and inclusive ranges from 1 through 65535 with `--ports`, for example `22,80-82,443`. Omitting `--ports` selects all 65535 ports in ascending order. An explicitly empty value or a `--ports` flag without a value is rejected. Hostnames and IPv6 are not accepted. Probes run concurrently, with up to 256 active tasks by default. The final report preserves the supplied port order, regardless of completion order.
+
+### FIN mode
+
+`--fin` (or `--tcp --fin`) sends a TCP header with only FIN set. Linux raw
+sockets require `CAP_NET_RAW`, checked before scheduling. Each probe retains a
+reserved source-port socket and a raw socket. Sending and reception use one
+absolute deadline beginning after setup; elapsed time includes setup.
+
+A validated RST/ACK with reversed endpoints and acknowledgment equal to the
+sent sequence plus one is `closed`. Silence is `open|filtered`, not proof of
+an open port or filtering. Local setup/send failures and non-timeout receive
+errors remain `undetermined`. FIN does not collect banners or send cleanup
+packets. ICMP interpretation and retries are not implemented; TCP-stack
+compatibility still requires controlled-lab validation.
+
+Full/range reports show `open|filtered` candidates and count all closed,
+uncertain, and undetermined results. Individual-port lists show every outcome.
+The existing exit-status conventions below also apply to FIN.
+
+```bash
+sudo ./target/release/rmap --fin --target 192.0.2.10 --ports 22,80,443 --timeout-ms 1000 --concurrency 1
+```
+
+This is a usage example, not a recorded live experiment.
 
 ### ACK mode
 
@@ -157,7 +182,7 @@ The selected list becomes 80,443; the same exclusion behavior applies to UDP. Re
 rmap --target 192.0.2.21 --ports 22,80-84,443 --exclude-ports 81-83
 ```
 
-This scans 22,80,84,443. Any `--ports` list containing a range displays only confirmed open ports, or unfiltered responses in ACK mode, including this mixed list and `--ports 1-65535`. All selected ports are still probed.
+This scans 22,80,84,443. Any `--ports` list containing a range displays only confirmed open ports, unfiltered responses in ACK mode, or open|filtered candidates in FIN mode, including this mixed list and `--ports 1-65535`. All selected ports are still probed.
 
 The minimal command uses TCP, ports 1–65535, and a 1000 ms timeout:
 

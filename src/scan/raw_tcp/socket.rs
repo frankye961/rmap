@@ -44,6 +44,13 @@ pub(in crate::scan) fn prepare_raw_tcp_socket(_source_ip: Ipv4Addr) -> io::Resul
     Ok(socket)
 }
 
+/// Check raw-TCP privileges before scheduling without transmitting a packet.
+pub(in crate::scan) fn check_available() -> Result<(), String> {
+    prepare_raw_tcp_socket(Ipv4Addr::UNSPECIFIED)
+        .map(|_| ())
+        .map_err(raw_socket_error)
+}
+
 /// Keep permission failures actionable without mislabeling the remote host.
 pub(in crate::scan) fn raw_socket_error(_error: io::Error) -> String {
     if _error.kind() == io::ErrorKind::PermissionDenied {
