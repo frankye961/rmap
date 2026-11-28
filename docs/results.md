@@ -4,12 +4,29 @@ Each report row includes the port, connection state, an optional service label, 
 
 | State | What it means here |
 | --- | --- |
-| `open` | The TCP connection succeeded or a UDP response was received. This alone does not identify a service or prove a vulnerability. |
-| `closed` | The TCP connection was refused, or the OS reported a refused UDP probe. |
+| `open` | The TCP connection succeeded, a matching SYN/ACK was received, or a UDP response was received. This alone does not identify a service or prove a vulnerability. |
+| `closed` | The TCP connection was refused, a matching RST/ACK answered SYN or FIN, or the OS reported a refused UDP probe. |
 | `filtered` | The TCP connect attempt or SYN/ACK probe timed out without a matching response. Filtering is a tentative explanation, not a confirmed fact. |
 | `unfiltered` | A TCP reset matched an ACK probe's reversed endpoints and echoed acknowledgment value. It establishes neither an open nor a closed service, nor that a new connection is permitted. |
-| `open\|filtered` | No UDP response arrived before the read timeout; an open service may silently ignore the probe. |
+| `open\|filtered` | No UDP response or matching FIN response arrived before the receive deadline; silence leaves open versus filtered unresolved. |
 | `undetermined` | Another socket or I/O error prevented classification. |
+
+## FIN reports
+
+`--fin` retains TCP as the transport and FIN as the measured method. A matching
+RST/ACK is `closed`; no matching response before the receive deadline is
+`open|filtered`. FIN alone cannot confirm an open service. Local setup/send
+failures and other receive errors are `undetermined`, with their diagnostics
+preserved independently of response observations.
+
+Full/range scans display uncertain candidates and summarize all closed,
+open|filtered, and undetermined outcomes. Explicit individual-port lists show
+all rows. The FIN report never labels silence as confirmed-open connectivity
+or describes it as UDP silence. Elapsed time includes setup; sending and
+reception share one deadline after setup. FIN has no application identification
+or reset cleanup. Differences between TCP stacks, ICMP errors not captured by
+this implementation, and packet loss limit interpretation. Offline tests do
+not establish live interoperability.
 
 ## ACK reachability reports
 

@@ -27,6 +27,71 @@ fn ack_selects_a_tcp_technique_with_or_without_an_explicit_transport() {
 }
 
 #[test]
+fn fin_selects_tcp_with_or_without_an_explicit_transport() {
+    for flags in [
+        vec!["--fin"],
+        vec!["--tcp", "--fin"],
+        vec!["--fin", "--tcp"],
+    ] {
+        let config = parse_cli(&arguments(&flags)).unwrap();
+        assert_eq!(config.mode, ScanMode::Fin);
+        assert_eq!(config.mode.transport(), ScanMode::Tcp);
+        assert_eq!(config.ports, ["22", "80"]);
+        assert!(!config.open_only);
+    }
+}
+
+#[test]
+fn fin_rejects_other_techniques_udp_and_repeated_flags() {
+    for flags in [
+        vec!["--fin", "--udp"],
+        vec!["--udp", "--fin"],
+        vec!["--fin", "--syn"],
+        vec!["--syn", "--fin"],
+        vec!["--fin", "--ack"],
+        vec!["--ack", "--fin"],
+        vec!["--fin", "--fin"],
+        vec!["--tcp", "--fin", "--tcp"],
+    ] {
+        assert!(parse_cli(&arguments(&flags)).is_err(), "accepted {flags:?}");
+    }
+}
+
+#[test]
+fn fin_preserves_full_range_defaults_and_selected_range_exclusions() {
+    let args = ["--fin", "--target", "192.0.2.21"].map(String::from);
+    let config = parse_cli(&args).unwrap();
+    assert_eq!(config.mode, ScanMode::Fin);
+    assert_eq!(config.ports.len(), 65535);
+    assert!(config.open_only);
+    assert_eq!(config.timeout.as_millis(), 1000);
+    assert_eq!(config.concurrency, crate::settings::DEFAULT_CONCURRENCY);
+
+    let args = [
+        "--fin",
+        "--target",
+        "192.0.2.21",
+        "--ports",
+        "80-83",
+        "--exclude-ports",
+        "81-82",
+        "--concurrency",
+        "1",
+        "--ai",
+    ]
+    .map(String::from);
+    let config = parse_cli(&args).unwrap();
+    assert_eq!(config.ports, ["80", "83"]);
+    assert!(config.open_only);
+    assert!(config.use_ai);
+    assert_eq!(config.concurrency, 1);
+    let help = super::usage();
+    assert!(help.contains("--syn | --ack | --fin"));
+    assert!(help.contains("open|filtered candidates for --fin"));
+    assert!(help.contains("FIN silence confirms neither an open service nor filtering"));
+}
+
+#[test]
 fn ack_rejects_udp_syn_and_duplicate_flags_in_either_order() {
     for flags in [
         vec!["--ack", "--udp"],

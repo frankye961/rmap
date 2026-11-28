@@ -11,4 +11,5 @@ fn progress_distinguishes_completed_ports_from_total_and_identifies_transport() 
     assert!(format_progress(0, 0, 53, ScanMode::Udp, Duration::ZERO).contains("100.0%"));
     assert!(format_progress(1, 1, 80, ScanMode::Syn, Duration::ZERO).contains("80/tcp"));
     assert!(format_progress(1, 1, 80, ScanMode::Ack, Duration::ZERO).contains("80/tcp"));
+    assert!(format_progress(1, 1, 80, ScanMode::Fin, Duration::ZERO).contains("80/tcp"));
 }

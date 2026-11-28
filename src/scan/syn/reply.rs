@@ -2,10 +2,11 @@
 
 use super::constants::{CLEANUP_TIMEOUT_MS, FLAG_ACK, FLAG_FIN, FLAG_RST, FLAG_SYN};
 use super::packet::{parse_ipv4_packet, parse_tcp_reply};
-use super::unknown_result;
+use crate::mapper::scan_result::map_probe_failure;
 use crate::mapper::syn::map_syn_result;
 use crate::model::syn::{ParsedIpv4Packet, SynProbe, TcpReply};
-use crate::model::{PortStatus, ScanResult};
+use crate::model::{PortStatus, ScanMode, ScanResult};
+use crate::scan::raw_tcp::packet::reply_matches_endpoints;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -80,8 +81,9 @@ fn receive_failure(_target: SocketAddr, _elapsed: Duration, _error: std::io::Err
             None,
         );
     }
-    unknown_result(
+    map_probe_failure(
         _target,
+        ScanMode::Syn,
         _elapsed,
         format!("Raw TCP receive failed: {_error}"),
     )
@@ -126,19 +128,7 @@ pub(super) fn match_syn_reply(
     _packet: &ParsedIpv4Packet<'_>,
     _reply: &TcpReply,
 ) -> Result<bool, String> {
-    if _packet.source != *_probe.destination.ip() {
-        return Ok(false);
-    }
-
-    if _packet.destination != *_probe.source.ip() {
-        return Ok(false);
-    }
-
-    if _reply.source_port != _probe.destination.port() {
-        return Ok(false);
-    }
-
-    if _reply.destination_port != _probe.source.port() {
+    if !reply_matches_endpoints(_probe.source, _probe.destination, _packet, _reply) {
         return Ok(false);
     }
 

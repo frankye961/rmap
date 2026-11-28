@@ -209,6 +209,7 @@ async fn failed_tasks_keep_the_requested_method_and_derived_transport_for_every_
         (ScanMode::Udp, ScanMode::Udp),
         (ScanMode::Syn, ScanMode::Tcp),
         (ScanMode::Ack, ScanMode::Tcp),
+        (ScanMode::Fin, ScanMode::Tcp),
     ] {
         let results = run(
             &[target(1883)],

@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use tokio::task::JoinSet;
 
-use crate::model::{PortStatus, ScanMode, ScanResult};
+use crate::mapper::scan_result::map_probe_failure;
+use crate::model::{ScanMode, ScanResult};
 
 pub(super) async fn run<F>(
     targets: &[SocketAddr],
@@ -62,9 +63,12 @@ where
 }
 
 fn failed_probe(target: SocketAddr, mode: ScanMode, started: Instant) -> ScanResult {
-    let mut result = ScanResult::new(target.port(), mode, PortStatus::Unknown, started.elapsed());
-    result.error = Some("Probe task failed; port state is undetermined".into());
-    result
+    map_probe_failure(
+        target,
+        mode,
+        started.elapsed(),
+        "Probe task failed; port state is undetermined".into(),
+    )
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ fn ai_context_distinguishes_methods_even_when_state_and_detail_do_not_identify_t
         (ScanMode::Udp, "udp", "udp"),
         (ScanMode::Syn, "tcp", "syn"),
         (ScanMode::Ack, "tcp", "ack"),
+        (ScanMode::Fin, "tcp", "fin"),
     ] {
         let mut result = ScanResult::new(1883, method, PortStatus::Unknown, Duration::ZERO);
         result.error = Some("fixture local failure".into());
@@ -24,6 +25,29 @@ fn ai_context_distinguishes_methods_even_when_state_and_detail_do_not_identify_t
         assert!(prompt.contains(&format!("\n  Scan method: {label}\n")));
         assert!(prompt.contains("fixture local failure"));
     }
+}
+
+#[test]
+fn fin_context_keeps_silence_and_reset_evidence_separate_from_confirmed_open_services() {
+    use crate::model::{PortStatus, ScanMode, ScanResult};
+    use std::time::Duration;
+
+    let mut reset = ScanResult::new(443, ScanMode::Fin, PortStatus::Closed, Duration::ZERO);
+    reset.observation = Some("Matching TCP RST/ACK received in response to FIN probe".into());
+    let mut silent = ScanResult::new(
+        80,
+        ScanMode::Fin,
+        PortStatus::OpenOrFiltered,
+        Duration::from_secs(1),
+    );
+    silent.error = Some("No matching TCP response before FIN deadline".into());
+    let prompt = super::build_prompt(&[reset, silent], &[]);
+    assert!(prompt.contains("443/tcp: state Closed; service label unknown"));
+    assert!(prompt.contains("Matching TCP RST/ACK"));
+    assert!(prompt.contains("80/tcp: state OpenOrFiltered; service label unknown"));
+    assert!(prompt.contains("No matching TCP response before FIN deadline"));
+    assert_eq!(prompt.matches("\n  Scan method: fin\n").count(), 2);
+    assert!(!prompt.contains("state Open;"));
 }
 
 #[test]

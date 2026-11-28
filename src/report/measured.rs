@@ -28,6 +28,11 @@ fn write_results(
             output,
             "Method: TCP ACK; reachability evidence, not service state.\n"
         )?;
+    } else if mode == ScanMode::Fin {
+        writeln!(
+            output,
+            "Method: TCP FIN; silence leaves open versus filtered unresolved.\n"
+        )?;
     }
     writeln!(
         output,
@@ -36,10 +41,10 @@ fn write_results(
     )?;
     writeln!(output, "{}", "-".repeat(SCAN_TABLE_WIDTH))?;
 
-    let selected_state = if mode == ScanMode::Ack {
-        PortStatus::Unfiltered
-    } else {
-        PortStatus::Open
+    let selected_state = match mode {
+        ScanMode::Ack => PortStatus::Unfiltered,
+        ScanMode::Fin => PortStatus::OpenOrFiltered,
+        _ => PortStatus::Open,
     };
     let mut displayed = 0;
     for result in results {
@@ -50,12 +55,48 @@ fn write_results(
     }
     if mode == ScanMode::Ack {
         write_ack_summary(output, results)?;
+    } else if mode == ScanMode::Fin {
+        write_fin_summary(output, results)?;
     } else if open_only {
         write_open_summary(output, results, displayed)?;
     } else {
         write_timeout_notes(output, results)?;
     }
     write_rpc_mappings(output, results)?;
+    Ok(())
+}
+
+fn write_fin_summary(
+    output: &mut impl std::io::Write,
+    results: &[ScanResult],
+) -> std::io::Result<()> {
+    let count = |status| {
+        results
+            .iter()
+            .filter(|result| result.status == status)
+            .count()
+    };
+    let uncertain = count(PortStatus::OpenOrFiltered);
+    let closed = count(PortStatus::Closed);
+    let undetermined = count(PortStatus::Unknown);
+    writeln!(
+        output,
+        "\nFIN summary: {uncertain} open|filtered; {closed} closed; {undetermined} undetermined; ports scanned: {}.",
+        results.len()
+    )?;
+    writeln!(
+        output,
+        "open|filtered = no matching TCP response before FIN receive timeout; silence does not confirm an open port or filtering."
+    )?;
+    if closed > 0 {
+        writeln!(
+            output,
+            "closed = matching TCP RST/ACK received in response to FIN."
+        )?;
+    }
+    if undetermined > 0 {
+        write_undetermined(output, results, undetermined)?;
+    }
     Ok(())
 }
 
