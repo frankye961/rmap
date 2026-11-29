@@ -1,6 +1,7 @@
 //! Structured scan measurements and separate AI analysis data.
 
 mod ai;
+pub mod assessment;
 pub mod rpc;
 pub mod service_information;
 pub mod smb;

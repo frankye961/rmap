@@ -16,6 +16,7 @@ uncertainty and model interpretation remain distinct.
 
 - [Architecture](architecture.md): control flow, models and evidence boundaries.
 - [Project layout](project-layout.md): module map, constants and offline tests.
+- [Assessment record](assessment-record.md): initial data model and small capture tasks; not yet wired into scanning.
 - [Research direction](research.md): reproducibility and later assessment work.
 - [SYN versus ACK experiment](experiments/syn-vs-ack.md): question, hypothesis,
   controlled conditions and a results log awaiting measurements.

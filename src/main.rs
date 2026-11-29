@@ -4,6 +4,7 @@ use std::env;
 use std::process;
 
 mod ai;
+mod assessment;
 mod cli;
 mod mapper;
 mod model;
