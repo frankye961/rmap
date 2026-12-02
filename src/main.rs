@@ -31,6 +31,7 @@ fn main() {
 }
 
 fn run(config: &cli::CliConfig) -> Result<(), String> {
+    let _assessment = assessment::start_assessment(config)?;
     let ai_config = load_ai_config(config.use_ai);
     let ports: Vec<&str> = config.ports.iter().map(String::as_str).collect();
     for target in &config.target {

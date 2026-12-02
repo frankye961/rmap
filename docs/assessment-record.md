@@ -2,15 +2,19 @@
 
 The first harness building block is a record of what rmap was asked to scan,
 what actually ran, and what it observed. The data structures are defined in
-`src/model/assessment.rs`. They are scaffolding only: normal scanning does not
-yet create records, and there is no export, import, policy evaluator, check
-runner, or additional AI workflow.
+`src/model/assessment.rs`. Normal scanning initializes one in-memory run record
+before the target loop. Target execution capture, export, import, policy
+evaluation, a check runner, and additional AI workflows are not implemented.
 
 `mapper::assessment::map_assessment_settings` now converts validated CLI settings
 into the typed snapshot, with offline tests for resolved scope, ordering,
-methods, defaults, and conversion errors. `assessment::start_assessment` is
-defined for the next learning step; its lifecycle body is not implemented or
-called by the normal scan path yet.
+methods, defaults, and conversion errors. `assessment::start_assessment` now
+returns an in-memory record with a UUID v4 run identifier, compiled package
+version, start timestamp, and settings. Revision and finish time are absent,
+and target execution records start empty. The scan path calls it once per run
+and propagates initialization errors before scanning. The record stays local
+to the run and is not saved or displayed; per-target capture and lifecycle
+completion remain future steps.
 
 ## Record boundaries
 
@@ -53,7 +57,8 @@ or compliant with any policy.
 Use `SystemTime` for wall-clock context. Preserve the scanner's existing
 monotonic elapsed measurements instead of calculating port durations by
 subtracting wall-clock timestamps. Wall clocks can change during a run.
-Timestamp acquisition and record lifecycle logic are not implemented yet.
+Initialization captures the run's start timestamp. Per-target timestamps and
+record lifecycle completion are not implemented yet.
 
 The model intentionally owns its existing results. Later wiring should move
 them into the record and borrow them for reporting and AI, avoiding an extra
@@ -64,9 +69,10 @@ need appropriate handling when persistence or sharing is added.
 
 ## Small next tasks
 
-1. Define record initialization and identifier/version handling. Keep revision
-   unknown unless supplied reliably; decide how interrupted runs are retained.
-2. Capture resolved scan settings from the validated CLI configuration.
+1. Define how run completion and interruptions are retained; keep revision
+   unknown unless supplied reliably.
+2. Record each target's start, completion, and target-level failures without
+   replacing or filtering its existing observations.
 3. Expose the actual effective concurrency from the scheduler without
    recomputing it afterward, and attach all results to the correct target.
 4. Pass borrowed recorded results into existing reporting and optional AI.
