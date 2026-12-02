@@ -16,6 +16,11 @@ and propagates initialization errors before scanning. The record stays local
 to the run and is not saved or displayed; per-target capture and lifecycle
 completion remain future steps.
 
+Before each target scan, `start_target_assessment` creates a local record with
+its address and start time. Results start empty, and finish time, effective
+worker limit, and error are absent. Results are not yet moved into this record,
+and the record is not yet retained in the parent assessment.
+
 ## Record boundaries
 
 `AssessmentRecord` represents one CLI invocation, which can select several
@@ -57,8 +62,8 @@ or compliant with any policy.
 Use `SystemTime` for wall-clock context. Preserve the scanner's existing
 monotonic elapsed measurements instead of calculating port durations by
 subtracting wall-clock timestamps. Wall clocks can change during a run.
-Initialization captures the run's start timestamp. Per-target timestamps and
-record lifecycle completion are not implemented yet.
+Initialization captures run and target start timestamps. Target finish times
+and record lifecycle completion are not implemented yet.
 
 The model intentionally owns its existing results. Later wiring should move
 them into the record and borrow them for reporting and AI, avoiding an extra

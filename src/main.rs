@@ -34,9 +34,11 @@ fn run(config: &cli::CliConfig) -> Result<(), String> {
     let _assessment = assessment::start_assessment(config)?;
     let ai_config = load_ai_config(config.use_ai);
     let ports: Vec<&str> = config.ports.iter().map(String::as_str).collect();
-    for target in &config.target {
+    for _target_address in &_assessment.settings.target_scope {
+        let target = _target_address.to_string();
+        let _target_assessment = assessment::start_target_assessment(*_target_address);
         let mut progress = report::progress::ScanProgress::new(
-            target,
+            &target,
             config.mode,
             ports.len(),
             config.timeout,
@@ -50,9 +52,9 @@ fn run(config: &cli::CliConfig) -> Result<(), String> {
             config.concurrency,
             |completed, result| progress.update(completed, result),
         )?;
-        report::print_results(target, &results, config.open_only, config.mode);
+        report::print_results(&target, &results, config.open_only, config.mode);
         if let Some(ai_config) = ai_config.as_ref() {
-            print_interpretation(target, ai_config, &results);
+            print_interpretation(&target, ai_config, &results);
         }
     }
     Ok(())

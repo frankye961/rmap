@@ -1,6 +1,7 @@
 use crate::cli::CliConfig;
 use crate::mapper::assessment::map_assessment_settings;
 use crate::model::assessment::{AssessmentRecord, TargetAssessment};
+use std::net::Ipv4Addr;
 use std::time::SystemTime;
 use uuid::Uuid;
 
@@ -19,6 +20,18 @@ pub fn start_assessment(_config: &CliConfig) -> Result<AssessmentRecord, String>
         settings: _settings,
         targets: _executions,
     })
+}
+
+/// Begin one target execution without claiming results, completion, or an effective worker limit.
+pub fn start_target_assessment(_target: Ipv4Addr) -> TargetAssessment {
+    TargetAssessment {
+        target: _target,
+        started_at: SystemTime::now(),
+        finished_at: None,
+        effective_concurrency: None,
+        results: Vec::new(),
+        error: None,
+    }
 }
 
 pub(super) fn generate_unique_id() -> String {

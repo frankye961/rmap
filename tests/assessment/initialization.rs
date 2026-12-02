@@ -1,6 +1,6 @@
 //! In-memory initialization and settings error propagation; no scan or AI requests.
 
-use super::start_assessment;
+use super::{start_assessment, start_target_assessment};
 use crate::cli::parse_cli;
 use crate::model::ScanMode;
 use std::net::Ipv4Addr;
@@ -40,6 +40,30 @@ fn initializes_run_context_without_claiming_completion_or_target_execution() {
         [Ipv4Addr::new(192, 0, 2, 10), Ipv4Addr::new(192, 0, 2, 11),]
     );
     assert_eq!(record.settings.ports, [22, 443]);
+}
+
+#[test]
+fn starting_one_target_keeps_the_other_requested_target_unexecuted() {
+    let config =
+        parse_cli(&["--target", "192.0.2.10,192.0.2.11", "--ports", "443"].map(String::from))
+            .unwrap();
+    let mut record = start_assessment(&config).unwrap();
+    let before = SystemTime::now();
+    let target = start_target_assessment(record.settings.target_scope[0]);
+    let after = SystemTime::now();
+    record.targets.push(target);
+
+    // A selected address alone is not evidence that its execution started.
+    assert_eq!(record.settings.target_scope.len(), 2);
+    assert_eq!(record.targets.len(), 1);
+    let target = &record.targets[0];
+    assert_eq!(target.target, Ipv4Addr::new(192, 0, 2, 10));
+    assert!(target.started_at >= before && target.started_at <= after);
+    assert!(target.finished_at.is_none());
+    assert!(target.effective_concurrency.is_none());
+    assert!(target.results.is_empty());
+    assert!(target.error.is_none());
+    assert!(record.finished_at.is_none());
 }
 
 #[test]
