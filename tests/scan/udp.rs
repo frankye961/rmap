@@ -40,6 +40,7 @@ fn validates_before_sending_any_probes() {
             2,
             |_, _| {}
         )
+        .result
         .is_err()
     );
     assert!(
@@ -51,6 +52,7 @@ fn validates_before_sending_any_probes() {
             2,
             |_, _| {}
         )
+        .result
         .is_err()
     );
 }

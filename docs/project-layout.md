@@ -9,6 +9,7 @@ there is no workspace split or new runtime service.
 src/
 ├── main.rs                     CLI → scan → measured report → optional AI
 ├── settings.rs                 Shared scan defaults and limits
+├── assessment/mod.rs           Run/target lifecycle and capture through injected scan/presentation callbacks
 ├── cli/
 │   ├── mod.rs                  Option state, duplicate checks, defaults
 │   ├── config.rs               Validated CliConfig
@@ -18,6 +19,8 @@ src/
 ├── model/
 │   ├── mod.rs                  ScanMode, PortStatus, measured ScanResult
 │   ├── ai.rs                   Interpretation, advisory and web evidence data
+│   ├── assessment.rs           In-memory run settings, target executions, and original results
+│   ├── scan_outcome.rs         Scheduler limit and scan success/failure, including partial measurements
 │   ├── rpc.rs                  Advertised RPC registrations
 │   ├── service_information.rs  Parsed service identity data
 │   ├── smb/{mod,header,body}.rs Structured SMB2 request data

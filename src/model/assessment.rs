@@ -1,4 +1,4 @@
-//! Assessment record scaffolding: declared scope, execution context, and unchanged measurements.
+//! In-memory assessment context, target executions, and unchanged measurements.
 
 use super::{ScanMode, ScanResult};
 use std::net::Ipv4Addr;
@@ -7,12 +7,20 @@ use std::time::{Duration, SystemTime};
 /// One CLI run, including its declared scope and any target assessments collected so far.
 #[derive(Debug)]
 pub struct AssessmentRecord {
+    #[cfg_attr(not(test), expect(dead_code, reason = "Pending run identity export"))]
     pub run_id: String,
+    #[cfg_attr(not(test), expect(dead_code, reason = "Pending build metadata export"))]
     pub tool_version: String,
     /// Unknown until revision information is supplied; a version alone does not identify local edits.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Pending revision metadata export")
+    )]
     pub code_revision: Option<String>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "Pending run timing export"))]
     pub started_at: SystemTime,
-    /// None means completion has not been recorded, rather than a successful completed run.
+    /// Set only after every selected target and its presentation callback completes.
+    /// None also covers early scan failure; a finish time does not mean every probe succeeded.
     pub finished_at: Option<SystemTime>,
     pub settings: AssessmentSettings,
     pub targets: Vec<TargetAssessment>,
@@ -34,9 +42,11 @@ pub struct AssessmentSettings {
 #[derive(Debug)]
 pub struct TargetAssessment {
     pub target: Ipv4Addr,
+    #[cfg_attr(not(test), expect(dead_code, reason = "Pending target timing export"))]
     pub started_at: SystemTime,
+    /// When the scan attempt returned, including errors; recorded before reporting or AI.
     pub finished_at: Option<SystemTime>,
-    /// None if scheduling was not reached or the effective limit was not recorded.
+    /// The selected worker limit, not a measured peak; None if budgeting was not completed.
     pub effective_concurrency: Option<usize>,
     pub results: Vec<ScanResult>,
     /// A target-level scan failure; per-port failures remain inside their ScanResult.

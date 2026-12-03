@@ -1,25 +1,26 @@
-# Assessment record: first implementation step
+# In-memory assessment capture
 
 The first harness building block is a record of what rmap was asked to scan,
 what actually ran, and what it observed. The data structures are defined in
 `src/model/assessment.rs`. Normal scanning initializes one in-memory run record
-before the target loop. Target execution capture, export, import, policy
-evaluation, a check runner, and additional AI workflows are not implemented.
+before the target loop. Each attempted target receives a record, and returned
+measurements move into it before reporting. Export, import, policy evaluation,
+a check runner, and additional AI workflows are not implemented.
 
-`mapper::assessment::map_assessment_settings` now converts validated CLI settings
-into the typed snapshot, with offline tests for resolved scope, ordering,
-methods, defaults, and conversion errors. `assessment::start_assessment` now
-returns an in-memory record with a UUID v4 run identifier, compiled package
-version, start timestamp, and settings. Revision and finish time are absent,
-and target execution records start empty. The scan path calls it once per run
-and propagates initialization errors before scanning. The record stays local
-to the run and is not saved or displayed; per-target capture and lifecycle
-completion remain future steps.
+`mapper::assessment::map_assessment_settings` captures resolved CLI settings.
+`assessment::start_assessment` creates a UUID v4 run identifier, compiled package
+version, start timestamp, and settings. The Git revision remains unknown unless
+reliably supplied. `capture_targets` then runs each selected host in order,
+retains its scan outcome, and lends the stored observations to the existing
+measured report and optional AI interpretation.
 
-Before each target scan, `start_target_assessment` creates a local record with
-its address and start time. Results start empty, and finish time, effective
-worker limit, and error are absent. Results are not yet moved into this record,
-and the record is not yet retained in the parent assessment.
+The caller owns the record throughout capture. A returned scan error does not
+consume it: earlier targets, the failed target, and any supplied partial results
+remain available to that caller. The CLI currently keeps this record only inside
+`run`; it is discarded when that function exits. Nothing is written to a file.
+Capture accepts a newly initialized record only. Reusing an already started
+or completed record is rejected before scanning, preserving its old evidence.
+Resuming a partial run is not implemented.
 
 ## Record boundaries
 
@@ -40,8 +41,11 @@ its own timing and effective concurrency. Resource budgeting runs separately
 for each host, so an effective limit belongs to that target rather than being
 assumed constant across the whole run. Preserve the original requested limit
 even when the selected-port count or descriptor budget lowers the effective
-limit. `None` means the effective limit was not recorded; never substitute the
-requested limit and present it as measured execution metadata.
+limit. The effective value is the maximum passed to the scheduler, not a measured
+peak of active tasks. `None` means setup failed before a limit was selected; never
+substitute the requested limit and present it as effective execution metadata.
+The scanner returns this value from the actual budget calculation, including
+when scheduling subsequently fails. It is not recalculated after the scan.
 
 Existing `ScanResult` values remain the observations. Do not invent another
 port-state enum or copy only the console table. Keep every collected result,
@@ -52,37 +56,75 @@ model preserves that distinction.
 
 ## Completion, errors, and timestamps
 
-A missing finish timestamp means completion has not been recorded. It does
-not establish success. A target-level error records failures that prevent or
-abort that target's scan; individual probe failures stay in their ScanResult.
-A target in the requested scope with no recorded target assessment has no
-recorded execution evidence. It must not be interpreted as scanned, closed,
-or compliant with any policy.
+A target start timestamp precedes its scan attempt. Its finish timestamp is
+recorded as soon as the scanner returns, before reporting or AI. It means the
+attempt ended, including setup or scheduler failures; it does not prove that
+all requested ports were probed.
 
-Use `SystemTime` for wall-clock context. Preserve the scanner's existing
-monotonic elapsed measurements instead of calculating port durations by
-subtracting wall-clock timestamps. Wall clocks can change during a run.
-Initialization captures run and target start timestamps. Target finish times
-and record lifecycle completion are not implemented yet.
+A successful scan returns every port result, including Unknown outcomes. Those
+per-port failures stay inside ScanResult and do not become target-level errors.
+A scan-level error is retained on the target and propagated unchanged. Existing
+fail-fast behaviour is preserved: later hosts are not scanned, and the CLI
+still exits 1. Earlier results and partial measurements supplied with a failed
+batch remain in the record. Targets never attempted remain visible only in the
+requested scope, rather than receiving invented observations.
 
-The model intentionally owns its existing results. Later wiring should move
-them into the record and borrow them for reporting and AI, avoiding an extra
-copy of every banner. AI interpretation and derived findings remain separate
-from measured evidence. The record has no provider credentials or environment
-configuration; raw target responses may themselves contain sensitive data and
-need appropriate handling when persistence or sharing is added.
+The run finish timestamp is set only when all selected hosts and their
+presentation callbacks complete. It remains absent on early scan error. A
+completed run can contain closed, uncertain, or failed individual probes;
+completion is not a claim of vulnerability, reachability, or policy compliance.
+Optional AI failures keep their existing separate reporting and do not alter
+measured results or cause later scans to stop.
 
-## Small next tasks
+Use SystemTime for wall-clock context. Preserve the scanner's existing monotonic
+elapsed measurements rather than subtracting wall-clock timestamps, since wall
+clocks can change during a run. No signal handler or recovery from process
+termination is added; interruption does not create a durable record.
 
-1. Define how run completion and interruptions are retained; keep revision
-   unknown unless supplied reliably.
-2. Record each target's start, completion, and target-level failures without
-   replacing or filtering its existing observations.
-3. Expose the actual effective concurrency from the scheduler without
-   recomputing it afterward, and attach all results to the correct target.
-4. Pass borrowed recorded results into existing reporting and optional AI.
-5. Test hidden outcomes, target-level failures, concurrency reductions,
-   multiple targets, incomplete records, and preserved banner bytes.
+## Ownership and implementation
+
+- `model/scan_outcome.rs`: ScanOutcome carries the selected worker limit beside
+  the scan Result. ScanFailure carries the original error and any collected
+  results, so a failed batch does not erase prior measurements.
+- `scan/mod.rs`: capture the concurrency limit after the real port-count and
+  descriptor-budget caps, then pass that same value to the worker.
+- `scan/worker.rs`: preserve collected measurements if a batch cannot finish.
+  Per-probe task failures still produce Unknown results as before.
+- `assessment/mod.rs`: initialize records, store target results before propagating
+  a scan-level error, and mark completion at the boundaries above.
+- `main.rs`: provide the existing scanner, progress, reporting, and optional AI
+  callbacks. The assessment settings drive method, target scope, ports, timeout,
+  and requested concurrency; display filtering remains a presentation choice.
+
+Results and banners move into target records without cloning. Reporting and AI
+borrow those stored results. Only the error message is copied when it must both
+remain in the record and propagate to the caller. The metadata has no provider
+credentials or environment configuration. Raw responses may themselves contain
+sensitive data, which persistence and sharing will need to handle appropriately.
+
+## Validation and remaining work
+
+Offline tests cover multiple targets, distinct per-host budgets, hidden console
+rows, raw banner bytes, diagnostic preservation, result ownership, target-level
+and per-port failures, partial batches, fail-fast ordering, and completion before
+presentation. Invalid-input scanner tests stop before socket setup; an empty TCP
+batch exercises metadata capture without sending any probe. No live scan or AI
+request was made for this work.
+
+In-memory capture is implemented in 0.8.0. Run identifiers, revision/version
+metadata, and start timestamps are retained but not yet displayed or persisted.
+These five fields have individual `expect(dead_code)` annotations in non-test
+builds, each explaining its pending export consumer. This keeps strict checks
+useful without pretending the fields already have production consumers. Rust
+flags an unfulfilled expectation when a field becomes used; remove its annotation
+when adding that consumer. Tests read the fields without lint exceptions.
+Normal measured rows and exit conventions remain intact.
+
+Next, choose a versioned export format and add explicit file persistence. This
+will provide a consumer for metadata that currently exists only in memory.
+Tests for export should check uncertainty, partial runs, full banner bytes, and
+schema compatibility. Multi-position comparison and structured checks remain
+later milestones.
 
 No new CLI options, serialization format, or file persistence are introduced
 in this step. Define a versioned export format when persistence is implemented.

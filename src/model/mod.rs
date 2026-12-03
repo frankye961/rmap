@@ -3,6 +3,7 @@
 mod ai;
 pub mod assessment;
 pub mod rpc;
+mod scan_outcome;
 pub mod service_information;
 pub mod smb;
 pub mod syn;
@@ -91,6 +92,7 @@ pub enum PortStatus {
 }
 
 pub use ai::{AiAnalysis, CveCandidate, WebSource};
+pub use scan_outcome::{ScanFailure, ScanOutcome};
 
 #[cfg(test)]
 #[path = "../../tests/model/scan_result.rs"]
