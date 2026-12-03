@@ -3,7 +3,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use crate::model::{ScanMode, ScanResult};
+use crate::model::{ScanFailure, ScanMode, ScanOutcome, ScanResult};
 use crate::settings::MAX_CONCURRENCY;
 
 mod ack;
@@ -28,14 +28,38 @@ pub fn scan(
     ports: &[&str],
     concurrency: usize,
     on_result: impl FnMut(usize, &ScanResult),
-) -> Result<Vec<ScanResult>, String> {
+) -> ScanOutcome {
+    let mut effective_concurrency = None;
+    let result = scan_results(
+        mode,
+        address,
+        timeout,
+        ports,
+        concurrency,
+        on_result,
+        &mut effective_concurrency,
+    );
+    ScanOutcome {
+        effective_concurrency,
+        result,
+    }
+}
+
+/// Keep metadata from the actual budget calculation, including later scheduler failures.
+fn scan_results(
+    mode: ScanMode,
+    address: String,
+    timeout: Duration,
+    ports: &[&str],
+    concurrency: usize,
+    on_result: impl FnMut(usize, &ScanResult),
+    effective_concurrency: &mut Option<usize>,
+) -> Result<Vec<ScanResult>, ScanFailure> {
     if timeout.is_zero() {
         return Err("Scan timeout must be greater than zero".into());
     }
     if !(1..=MAX_CONCURRENCY).contains(&concurrency) {
-        return Err(format!(
-            "Concurrency must be between 1 and {MAX_CONCURRENCY}"
-        ));
+        return Err(format!("Concurrency must be between 1 and {MAX_CONCURRENCY}").into());
     }
     let targets = targets(&address, ports)?;
     match mode {
@@ -48,6 +72,7 @@ pub fn scan(
         .map_err(|error| format!("Could not initialize scan runtime: {error}"))?;
     let requested = concurrency.min(targets.len().max(1));
     let concurrency = resources::concurrency_limit(mode, requested)?;
+    *effective_concurrency = Some(concurrency);
     if concurrency < requested {
         eprintln!(
             "Reducing concurrent probes from {requested} to {concurrency} to leave file descriptors available."

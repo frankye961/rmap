@@ -1,6 +1,7 @@
 # Architecture
 
-Version **0.7.0** combines bounded TCP SMB2 and NFSv3 identification, portmapper v2
+Version **0.8.0** adds in-memory run and target assessment capture to bounded TCP
+SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
 and SMTP recognition. The
 IPv4 SYN pipeline continues to perform port discovery without application
@@ -15,9 +16,9 @@ TCP port 2049 through the same bounded RPC exchange. See the
 
 rmap is also the author's research project in networking and cybersecurity.
 The current architecture separates measurements, protocol identification, and
-optional AI interpretation. Planned assessment context, connectivity-policy
-evaluation, and cross-run comparison will build on these boundaries; they are
-not implemented in this release. See [research direction](research.md).
+optional AI interpretation. Assessment context now retains complete observations
+in memory. File export, connectivity-policy evaluation, and cross-run comparison
+remain planned. See [research direction](research.md).
 
 rmap is a Rust network scanner inspired by Nmap, with optional AI research into observed services, possible CVEs, and public exploit references. It scans selected ports concurrently through bounded Tokio tasks for each unique IPv4 target using TCP connect, raw TCP SYN, ACK, or FIN probes, or empty UDP probes. Hosts are processed sequentially.
 
@@ -25,7 +26,8 @@ rmap is a Rust network scanner inspired by Nmap, with optional AI research into 
 
 ```mermaid
 flowchart TD
-    CLI[CLI validation and target deduplication] --> Hosts[main.rs: each unique target]
+    CLI[CLI validation and target deduplication] --> Capture[assessment: initialize run and capture target attempts]
+    Capture --> Hosts[main.rs: each unique target]
     Hosts --> Entry[scan/mod.rs]
     Entry --> Pool[worker.rs: bounded async tasks]
     Pool --> TCP[tcp.rs: TCP connect and banner reads]
@@ -46,8 +48,9 @@ flowchart TD
     SYN --> Results
     ACK --> Results
     FIN --> Results
-    Results --> Report[Measured console report]
-    Results --> AI[Optional AI service with --ai]
+    Results --> Stored[In-memory target record with execution metadata]
+    Stored --> Report[Measured console report borrows results]
+    Stored --> AI[Optional AI service with --ai borrows results]
     Local[Optional local advisory file] --> AI
     AI --> Agent[DeepSeek agent through Rig]
     Agent --> Search[search_web tool]
@@ -290,6 +293,25 @@ The report uses `/tcp` or `/udp` and an `ELAPSED` column. Both measured results 
 AI is disabled unless explicitly requested. DeepSeek receives at most eight measured outcomes, prioritizing open ports, with bounded observations or errors. A configured Brave Search key enables the model to query the public web and Exploit-DB through `search_web`. An optional local file can supplement the results; it is not required for online research.
 
 The tool captures actual returned source links separately from the model's answer. Snippets and banners are untrusted data. The prompt requires applicability checks and citations, but model conclusions remain interpretations. A source link does not prove the model has interpreted it correctly or that a target is vulnerable.
+
+## In-memory assessment capture
+
+One assessment record is initialized per invocation. `assessment::capture_targets`
+keeps the existing sequential target order while the scanner continues bounded
+per-port scheduling. Typed settings record resolved scope and the requested
+limit. ScanOutcome returns the actual scheduler limit, selected after descriptor
+budgeting, alongside results or a ScanFailure containing partial measurements.
+No scan method or outcome classification changes for assessment capture.
+
+Each target record receives every returned observation before console filtering.
+Reporting and optional AI borrow stored results, and target finish timestamps
+are captured before those callbacks. A scan-level failure stores the failed
+attempt and available observations, retains earlier targets, stops later hosts,
+and preserves the CLI error. Per-port Unknown results do not abort the run.
+The run is marked finished only after all targets and presentation callbacks
+complete. Records remain in memory; no export, database, or new CLI flag is
+introduced. See [assessment capture](assessment-record.md) for precise lifecycle
+semantics and the remaining persistence work.
 
 ## Shared mechanics and method boundaries
 

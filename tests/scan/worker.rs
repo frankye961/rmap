@@ -9,6 +9,33 @@ use tokio::sync::{Barrier, Semaphore};
 use super::run;
 use crate::model::{PortStatus, ScanMode, ScanResult};
 
+#[test]
+fn incomplete_batch_preserves_collected_results_in_requested_order() {
+    let mut first = result(target(22));
+    first.banner = Some(vec![0xff, b'A']);
+    let allocation = first.banner.as_ref().unwrap().as_ptr();
+    let failure =
+        super::finish_results(vec![Some(first), None, Some(result(target(443)))]).unwrap_err();
+
+    assert_eq!(failure.error, "A scan result is missing");
+    assert_eq!(
+        failure
+            .results
+            .iter()
+            .map(|result| result.port)
+            .collect::<Vec<_>>(),
+        [22, 443]
+    );
+    assert_eq!(
+        failure.results[0].banner.as_ref().unwrap().as_ptr(),
+        allocation
+    );
+    assert_eq!(
+        failure.results[0].banner.as_deref(),
+        Some(&[0xff, b'A'][..])
+    );
+}
+
 fn target(port: u16) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], port))
 }

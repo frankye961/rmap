@@ -2,6 +2,66 @@ use super::{limit_from_budget, parse_open_file_limit};
 use crate::model::ScanMode;
 
 #[test]
+fn per_host_descriptor_reductions_reach_the_record_without_changing_the_request() {
+    use crate::assessment::{capture_targets, start_assessment};
+    use crate::cli::parse_cli;
+    use crate::model::{PortStatus, ScanOutcome, ScanResult};
+    use std::time::Duration;
+
+    let config = parse_cli(
+        &[
+            "--fin",
+            "--target",
+            "192.0.2.10,192.0.2.11",
+            "--ports",
+            "22,80-81,443",
+            "--concurrency",
+            "8",
+        ]
+        .map(String::from),
+    )
+    .unwrap();
+    let mut record = start_assessment(&config).unwrap();
+    let mut limits = [40, 38].into_iter();
+    capture_targets(
+        &mut record,
+        |_, settings| {
+            // Fixture limits: four already open, 32 reserved, two descriptors per FIN probe.
+            let capped = settings.requested_concurrency.min(settings.ports.len());
+            let effective =
+                limit_from_budget(settings.method, capped, limits.next().unwrap(), 4).unwrap();
+            ScanOutcome {
+                effective_concurrency: Some(effective),
+                result: Ok(settings
+                    .ports
+                    .iter()
+                    .map(|&port| {
+                        ScanResult::new(
+                            port,
+                            settings.method,
+                            PortStatus::OpenOrFiltered,
+                            Duration::ZERO,
+                        )
+                    })
+                    .collect()),
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+
+    assert_eq!(record.settings.requested_concurrency, 8);
+    assert_eq!(record.targets[0].effective_concurrency, Some(2));
+    assert_eq!(record.targets[1].effective_concurrency, Some(1));
+    assert!(
+        record
+            .targets
+            .iter()
+            .all(|target| target.results.len() == 4)
+    );
+}
+
+#[test]
 fn reads_the_soft_descriptor_limit_instead_of_the_hard_limit() {
     let limits = "Limit                     Soft Limit           Hard Limit           Units\n\
                   Max cpu time              unlimited            unlimited            seconds\n\

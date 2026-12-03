@@ -1,6 +1,6 @@
 # rmap (ALPHA version)
 
-Current version: **0.7.0**.
+Current version: **0.8.0**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -15,8 +15,8 @@ explicit uncertainty are central to the project's research direction.
 
 The longer-term assessment direction includes observations from different source
 positions, explicit segmentation policies, and comparisons before and after
-remediation. Those assessment features are planned; the current application
-provides the scanning and service-identification foundation. See
+remediation. In-memory assessment capture is implemented; policy evaluation,
+export, and comparison remain planned. See
 [research goals and experiment guidance](docs/research.md).
 
 ## Contents
@@ -38,15 +38,17 @@ provides the scanning and service-identification foundation. See
 | Passive identification | SSH, supported FTP/SMTP greetings, and HTTP response prefixes |
 | Active identification | HTTP/HTTPS HEAD, portmapper NULL/DUMP, NFSv3 NULL, SMB2 NEGOTIATE |
 | Evidence | Measured states, timings, raw passive banners, read/probe diagnostics, structured service information |
+| Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 
-Release **0.7.0** adds `--fin`: bounded TCP FIN probes, validated RST/ACK
-correlation, and reports that distinguish closed ports from uncertain
-`open|filtered` candidates. Local failures remain undetermined. Shared raw-socket
-preflight, endpoint matching, and failure mapping reduce duplication while
-preserving each method's protocol rules. TCP connect, UDP, SYN, ACK, and service
-identification remain available. All 345 offline tests pass; live FIN
-interoperability still requires controlled-lab validation.
+Release **0.8.0** captures one UUID-identified assessment per invocation and one
+record per attempted target. Records retain resolved settings, actual scheduler
+limits, timestamps, diagnostics, raw banners, and all measured outcomes before
+console filtering. Scan failures retain any collected partial results while
+preserving the existing stop-on-error behavior. Reporting and AI borrow those
+results. Records currently exist only in memory and are discarded on exit.
+See the [release notes](docs/releases/0.8.0.md) and
+[assessment capture guide](docs/assessment-record.md).
 
 Open ports and advertised banners do not prove vulnerability. UDP silence and
 TCP timeouts retain uncertainty. RPC registrations are advertised endpoints,
@@ -144,6 +146,8 @@ and the [recorded console example](docs/examples.md).
 | [Service identification](docs/service-identification.md) | Automatic HTTP/HTTPS, RPC, NFS, and SMB probe behavior |
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
+| [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and deferred export |
+| [0.8.0 release notes](docs/releases/0.8.0.md) | Assessment changes, compatibility, validation, and limitations |
 | [Project layout](docs/project-layout.md) | Source responsibilities, constants, and test organization |
 | [AI integration](docs/ai-integration.md) | Settings, prompts, search bounds, and optional local advisories |
 | [Research](docs/research.md) | Research direction and reproducible experiment guidance |

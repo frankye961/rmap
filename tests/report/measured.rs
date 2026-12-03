@@ -4,6 +4,51 @@ use super::format_result;
 use crate::model::{PortStatus, ScanMode, ScanResult};
 
 #[test]
+fn console_filtering_does_not_remove_observations_from_the_assessment() {
+    use crate::assessment::{capture_targets, start_assessment};
+    use crate::model::ScanOutcome;
+
+    let config =
+        crate::cli::parse_cli(&["--target", "192.0.2.10", "--ports", "22-24"].map(String::from))
+            .unwrap();
+    let mut record = start_assessment(&config).unwrap();
+    let mut output = Vec::new();
+    capture_targets(
+        &mut record,
+        |_, _| ScanOutcome {
+            effective_concurrency: Some(2),
+            result: Ok([
+                (22, PortStatus::Open),
+                (23, PortStatus::Closed),
+                (24, PortStatus::Filtered),
+            ]
+            .into_iter()
+            .map(|(port, status)| ScanResult::new(port, ScanMode::Tcp, status, Duration::ZERO))
+            .collect()),
+        },
+        |target| {
+            super::write_results(
+                &mut output,
+                &target.target.to_string(),
+                &target.results,
+                config.open_only,
+                config.mode,
+            )
+            .unwrap()
+        },
+    )
+    .unwrap();
+
+    let output = String::from_utf8(output).unwrap();
+    assert!(output.contains("22/tcp"));
+    assert!(!output.contains("23/tcp"));
+    assert!(!output.contains("24/tcp"));
+    assert_eq!(record.targets[0].results.len(), 3);
+    assert_eq!(record.targets[0].results[1].status, PortStatus::Closed);
+    assert_eq!(record.targets[0].results[2].status, PortStatus::Filtered);
+}
+
+#[test]
 fn displays_ack_reachability_as_unfiltered_without_guessing_a_service() {
     let result = ScanResult::new(
         443,
