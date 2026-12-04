@@ -1,6 +1,7 @@
 # Architecture
 
-Version **0.8.0** adds in-memory run and target assessment capture to bounded TCP
+Version **0.8.1** hardens passive banner completion and HTTP response evidence.
+It combines in-memory run and target assessment capture with bounded TCP
 SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
 and SMTP recognition. The
