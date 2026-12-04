@@ -6,6 +6,7 @@ pub(super) const TEMPERATURE: f64 = 0.2;
 pub(super) const MAX_TURNS: usize = 8;
 pub(super) const MAX_OBSERVATIONS: usize = 8;
 pub(super) const MAX_DETAIL_CHARS: usize = 160;
+pub(super) const MAX_HTTP_METADATA_CHARS: usize = 512;
 pub(super) const MAX_ANSWER_LINES: usize = 45;
 
 pub(super) const SEARCH_URL: &str = "https://api.search.brave.com/res/v1/web/search";

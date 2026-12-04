@@ -116,7 +116,7 @@ Protocol parsers retain their format-specific rules. Shared byte operations live
 - `ScanMode` selects TCP connect, SYN, ACK, FIN, or UDP. Its transport mapping labels SYN, ACK, and FIN results as TCP. Omitted mode flags default to TCP connect.
 - `PortStatus` represents open, closed, tentative filtered, open or filtered, or undetermined outcomes.
 - `ServiceInformation` stores the identified protocol label, transport, optional product and version, and optional banner comments. Banner comments are separate from the read stop reason in `ScanResult.observation`.
-- `ScanResult` records the selected port and transport, outcome, elapsed time, optional service label, error, observation, and collected banner bytes. Passive banner bytes and the reason reading stopped are stored separately; reporting generates a bounded preview without changing the stored data. Its optional `rpc_mappings` field holds advertised registrations from successful DUMP enumeration separately from those measurements.
+- `ScanResult` records the selected port and transport, outcome, elapsed time, optional service label, error, observation, and collected banner bytes. Passive banner bytes and the reason reading stopped are stored separately; reporting generates a bounded preview without changing the stored data. Its optional `http_response` field retains bounded client-decoded HTTP evidence. Its optional `rpc_mappings` field holds advertised registrations from successful DUMP enumeration separately from those measurements.
 - `RpcMapping` retains four unsigned wire values: RPC program, program version, IP transport protocol, and port. Its program version is not a software release version, and its advertised endpoint is not a new measured open port.
 - `AiConfig` holds DeepSeek settings, a separate search key, the session timeout, and an optional local advisory path.
 - `AiAnalysis` contains generated interpretation, retrieved `WebSource` values, research notes, and optional local `CveCandidate` values.
@@ -160,33 +160,35 @@ Reporting filters to confirmed open ports when `--ports` was omitted or contains
 
 ## Measured outcomes and timing
 
-Passive TCP banner reads continue across short reads until the newline, byte limit, timeout or connection close; the number of read calls does not determine the byte limit. TCP elapsed time measures the initial connection attempt. Later passive reads and HTTP probes have their own waits and are excluded from that value. A refused connection is closed; a connection timeout is tentatively filtered. Successful connections remain open even when later banner collection fails. After a TCP result is assembled, the identification module examines its preserved banner. Complete supported SSH identification lines supply an `ssh` label, and the `OpenSSH_` software identifier supplies the product and version. Optional comments preserve distribution information. The extracted fields also enter AI context. Unknown SSH implementations retain a protocol label without guessed product/version fields. A valid HTTP probe response supplies an `http` label; other observations may retain an unknown service label.
+Passive TCP banner reads continue across short reads until an existing parser recognizes a complete service identification line, the byte limit, timeout or connection close. The collector reuses the identification module to decide when enough data has arrived. A newline in an unrecognized notice does not end collection; the number of read calls does not determine the byte limit. Reaching the 512-byte cap without recognized identification records an explicit collection-limit diagnostic, preserved independently of the display preview and passed into AI context. TCP elapsed time measures the initial connection attempt. Later passive reads and HTTP probes have their own waits and are excluded from that value. A refused connection is closed; a connection timeout is tentatively filtered. Successful connections remain open even when later banner collection fails. After a TCP result is assembled, the identification module examines its preserved banner. Complete supported SSH identification lines supply an `ssh` label, and the `OpenSSH_` software identifier supplies the product and version. Optional comments preserve distribution information. The extracted fields also enter AI context. Unknown SSH implementations retain a protocol label without guessed product/version fields. A valid HTTP probe response supplies an `http` label; other observations may retain an unknown service label. Passive HTTP recognition validates a supported HTTP/1.0 or HTTP/1.1 status line, its status code and separators, and permitted reason-phrase bytes. A malformed HTTP-looking line remains unrecognized so collection can continue to later evidence.
 
 Passive identification tries SSH, HTTP, FTP, then SMTP. Passive parsers use `complete_lines` for CRLF-terminated lines; service identification uses `map_tcp_service` to construct its model. `starts_with_digit` supplies the shared version-prefix check. `collect_banner` applies identification through `apply_service_information`, preserving the port state, elapsed time, raw banner bytes, and read stop reason.
 
-TCP automatically selects a separate HTTP `HEAD` probe for confirmed-open ports
-80, 8000, 8080, and 8888, or an HTTPS probe for 443 and 8443. `probe_request`
-selects the scheme before execution. The probe records that scheme before moving
-the request into `client.execute`, and propagates errors before identification.
-`http::response_information` passes the original `Server`
-header to `identify_http_server` before making the escaped 64-byte console
-preview. The parser accepts one product or product/version, optionally followed
-by a simple parenthesized comment. `split_http_comment` separates the comment;
-`is_http_component` validates the product and version. Unsupported formats retain
-the protocol label without guessing software fields. Missing or undecodable headers
-also leave software fields unknown.
+HTTP/HTTPS candidate ports first get a passive first-byte window of up to 200 ms,
+capped by the configured timeout. Once a greeting starts, all subsequent reads
+share the original full banner deadline. A recognized greeting overrides the
+port hint and skips HEAD. Otherwise, unknown bytes and diagnostics survive while
+HTTP HEAD is selected for ports 80, 8000, 8080, and 8888, or HTTPS HEAD for 443 and
+8443. The measured stream closes before the separate probe connection. Its own
+request timeout remains independent of passive collection and connection timing.
 
-After successful execution, `response_information` labels HTTPS based on the
-request scheme and keeps TCP as the transport. It is also the fixture boundary
-used by offline tests. Default certificate trust and name verification remain
-enabled; there is no TLS bypass or automatic plaintext fallback. These tests do
-not run TLS handshakes or establish live certificate-validation behavior.
+`http::response_result` combines parsed identity, concise display detail, and
+separate bounded response metadata. `http/evidence.rs` retains decoded version,
+status, scheme, and selected header bytes, capped at 32 entries and 4096 bytes of
+names plus values. Capture-limit flags distinguish clipped values or omitted
+entries. Full captured Server values feed the existing parser before display
+truncation; clipped or unsupported values leave software identity unknown.
+`http/constants.rs` owns candidate hints, greeting wait, selected header names,
+and capture caps. See [service evidence](service-identification.md#http-candidate-selection-and-evidence).
 
-`http::probe` returns structured identification and the display observation.
-`tcp::apply_http_probe_result` applies that identification through the existing
-mapper and stores the observation, preserving the measured state and connection
-time. Probe errors become observations on the already-open result. This flow
-does not add application probing to SYN mode or infer an OS from comments.
+`tcp::collect_http` accepts an injected stream and probe for offline tests.
+`apply_http_probe_result` preserves passive bytes, appends diagnostics, and
+stores successful response metadata on ScanResult without changing the open
+state or connection timing. Failure also preserves earlier identification and
+response metadata. Default certificate trust and name verification remain enabled;
+there is no TLS bypass or automatic plaintext fallback. These tests do not run
+TLS handshakes or establish live certificate-validation behavior. SYN, ACK, FIN,
+RPC, NFS, and SMB probing behavior is unchanged.
 
 RPC has a separate completed-response integration boundary. `is_rpc_candidate`
 selects TCP port 111 as an initial hint. `response_information` validates a fully
@@ -282,7 +284,7 @@ eight-observation limit. See [SMB learning notes](smb-identification.md).
 
 The SMTP parser first checks for an exact uppercase `SMTP` or `ESMTP` whitespace token, then requires a `220 ` or `220-` greeting prefix. It searches the remaining tokens for `Postfix` or `Exim`; the immediately following token is retained as a version only when it starts with an ASCII digit and contains ASCII alphanumeric characters, dots, hyphens, or underscores. Product and version are optional, so an unknown implementation still receives an `smtp` label. The same logic applies on nonstandard ports and is covered by in-memory fixtures.
 
-SMTP identification is passive. There is no `EHLO`, `STARTTLS`, implicit TLS handling, slash-style product/version parsing, or complete multiline greeting collection. Passive reads stop at a newline, so later greeting lines are not guaranteed to be available. Structured SMTP fields enter the existing AI context when that result is selected within the observation limit; identifying SMTP does not itself trigger any AI request.
+SMTP identification is passive. There is no `EHLO`, `STARTTLS`, implicit TLS handling, slash-style product/version parsing, or complete multiline greeting collection. Passive reads stop when an existing parser recognizes an identification line, so the complete multiline greeting is not guaranteed to be available. Unrecognized lines alone do not stop collection. Structured SMTP fields enter the existing AI context when that result is selected within the observation limit; identifying SMTP does not itself trigger any AI request.
 
 UDP uses a fresh socket bound to `0.0.0.0:0` for each selected port. UDP `connect` selects the remote peer and restricts incoming datagrams without a handshake. The scanner sends an empty datagram and waits for a response. A reply is open, an OS-reported refusal is closed, and receive timeout is open or filtered. Setup and other I/O errors remain undetermined. UDP elapsed time includes setup, sending, and receiving. Empty datagrams often receive no reply from services requiring protocol-specific requests; UDP service identification is not implemented.
 

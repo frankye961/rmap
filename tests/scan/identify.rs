@@ -114,12 +114,56 @@ fn unsupported_or_malformed_http_headers_keep_product_unknown() {
 
 #[test]
 fn passive_http_banner_keeps_protocol_without_guessing_a_product() {
-    let info = identify_service(b"HTTP/1.1 200 OK\r\n").unwrap();
-    assert_eq!(info.transport, ScanMode::Tcp);
-    assert_eq!(info.service.as_deref(), Some("http"));
-    assert!(info.product.is_none());
-    assert!(info.version.is_none());
-    assert!(info.observation.is_none());
+    for banner in [
+        b"HTTP/1.0 200 OK\r\n".as_slice(),
+        b"HTTP/1.1 100 Continue\r\n",
+        b"HTTP/1.1 404 Not Found\r\n",
+        b"HTTP/1.1 599 Unregistered\r\n",
+        b"HTTP/1.1 200 \r\n",
+        b"HTTP/1.1 200 \tOK\r\n",
+        b"HTTP/1.1 200 Caf\xe9\r\n",
+    ] {
+        let info = identify_service(banner).unwrap();
+        assert_eq!(info.transport, ScanMode::Tcp);
+        assert_eq!(info.service.as_deref(), Some("http"));
+        assert!(info.product.is_none());
+        assert!(info.version.is_none());
+        assert!(info.observation.is_none());
+        assert!(super::has_service_identification(banner));
+    }
+}
+
+#[test]
+fn rejects_malformed_or_unsupported_passive_http_status_lines() {
+    for banner in [
+        b"HTTP/nonsense\r\n".as_slice(),
+        b"HTTP/\r\n",
+        b"HTTP/1.1\r\n",
+        b"HTTP/1.1 OK\r\n",
+        b"http/1.1 200 OK\r\n",
+        b"HTTP/1.10 200 OK\r\n",
+        b"HTTP/2.0 200 OK\r\n",
+        b"HTTP/3.0 200 OK\r\n",
+        b"HTTP/1.1\t200 OK\r\n",
+        b"HTTP/1.1  200 OK\r\n",
+        b"HTTP/1.1 200\tOK\r\n",
+        b"HTTP/1.1 099 Invalid\r\n",
+        b"HTTP/1.1 600 Invalid\r\n",
+        b"HTTP/1.1 20 OK\r\n",
+        b"HTTP/1.1 2000 OK\r\n",
+        b"HTTP/1.1 2x0 OK\r\n",
+        b"HTTP/1.1 200\r\n",
+        b"HTTP/1.1 200 O\x00K\r\n",
+        b"HTTP/1.1 200 O\x7fK\r\n",
+        b"HTTP/1.1 200 O\x0bK\r\n",
+        b"HTTP/1.1 200 O\rK\r\n",
+        b"HTTP/1.1 200 OK",
+        b"HTTP/1.1 200 OK\r",
+        b"HTTP/1.1 200 OK\n",
+    ] {
+        assert!(identify_service(banner).is_none(), "banner: {banner:?}");
+        assert!(!super::has_service_identification(banner));
+    }
 }
 
 #[test]
@@ -181,6 +225,7 @@ fn identifies_nonstandard_port_without_changing_scan_measurements() {
         banner: Some(bytes.clone()),
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     collect_banner(&mut result);
     assert_eq!(result.service.as_deref(), Some("ssh"));
@@ -340,6 +385,7 @@ fn smtp_collection_on_nonstandard_port_preserves_scan_measurements() {
         banner: Some(bytes.clone()),
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     collect_banner(&mut result);
     assert_eq!(result.service.as_deref(), Some("smtp"));

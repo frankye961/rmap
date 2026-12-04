@@ -37,7 +37,7 @@ export, and comparison remain planned. See
 | Scheduling | Bounded Tokio concurrency with descriptor budgeting; hosts run sequentially |
 | Passive identification | SSH, supported FTP/SMTP greetings, and HTTP response prefixes |
 | Active identification | HTTP/HTTPS HEAD, portmapper NULL/DUMP, NFSv3 NULL, SMB2 NEGOTIATE |
-| Evidence | Measured states, timings, raw passive banners, read/probe diagnostics, structured service information |
+| Evidence | Measured states, timings, raw passive banners, bounded HTTP response metadata, read/probe diagnostics, structured service information |
 | Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 

@@ -20,6 +20,7 @@ src/
 │   ├── mod.rs                  ScanMode, PortStatus, measured ScanResult
 │   ├── ai.rs                   Interpretation, advisory and web evidence data
 │   ├── assessment.rs           In-memory run settings, target executions, and original results
+│   ├── http.rs                 Bounded response metadata and completed HTTP probe data
 │   ├── scan_outcome.rs         Scheduler limit and scan success/failure, including partial measurements
 │   ├── rpc.rs                  Advertised RPC registrations
 │   ├── service_information.rs  Parsed service identity data
@@ -38,6 +39,7 @@ src/
 │   ├── raw_tcp/{mod,constants,checksum,packet,socket}.rs  Shared raw TCP support
 │   ├── identify.rs             Passive SSH/HTTP/FTP/SMTP recognition
 │   ├── http.rs                 HTTP/HTTPS HEAD probes and header parsing
+│   ├── http/{constants,evidence}.rs  Candidate/budget constants and selected response-header capture
 │   ├── nfs.rs                  NFSv3 NULL using shared RPC exchange
 │   ├── udp.rs                  UDP probe and conservative classification
 │   ├── tcp/
@@ -91,7 +93,7 @@ the scanning engine.
 | Concern | Location |
 | --- | --- |
 | Default timeout/concurrency, concurrency ceiling, target count | `src/settings.rs` |
-| HTTP/HTTPS candidate ports | `src/scan/http.rs` |
+| HTTP/HTTPS candidates, first-byte wait, and response-header capture limits | `src/scan/http/constants.rs` |
 | Passive banner byte/chunk bounds | `src/scan/tcp/banner.rs` |
 | SSH identification-line length | `src/scan/identify.rs` |
 | UDP response buffer | `src/scan/udp.rs` |

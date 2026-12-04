@@ -1,7 +1,7 @@
-use super::banner::{banner_result, read_banner};
+use super::banner::{banner_result, read_banner, read_banner_with_greeting_wait};
 use super::service::{
-    apply_http_probe_result, apply_rpc_dump_result, apply_rpc_probe_result, collect_nfs,
-    collect_rpc, collect_rpc_dump, collect_smb,
+    apply_http_probe_result, apply_rpc_dump_result, apply_rpc_probe_result, collect_http,
+    collect_nfs, collect_rpc, collect_rpc_dump, collect_smb,
 };
 use crate::model::{PortStatus, ScanMode, ScanResult};
 use std::io;
@@ -23,6 +23,7 @@ fn measured_open_tcp_port(port: u16) -> ScanResult {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     }
 }
 
@@ -40,9 +41,22 @@ fn http_identification_reaches_scan_results_without_changing_measurements() {
             (None, None, None, None),
         ] {
             let mut result = measured_open_tcp_port(port);
-            let information = crate::scan::identify::identify_http_server(server);
-            let detail = server.map(|server| format!("Server: {server}"));
-            apply_http_probe_result(&mut result, Ok((information, detail.clone())));
+            let mut headers = reqwest::header::HeaderMap::new();
+            if let Some(server) = server {
+                headers.insert(
+                    reqwest::header::SERVER,
+                    reqwest::header::HeaderValue::from_str(server).unwrap(),
+                );
+            }
+            let probe = crate::scan::http::response_result(
+                reqwest::Version::HTTP_11,
+                reqwest::StatusCode::OK,
+                &headers,
+                false,
+            );
+            let detail = probe.observation.clone();
+            let response = probe.response.clone();
+            apply_http_probe_result(&mut result, Ok(probe));
             crate::scan::identify::collect_banner(&mut result);
 
             assert_eq!(result.service.as_deref(), Some("http"));
@@ -58,6 +72,7 @@ fn http_identification_reaches_scan_results_without_changing_measurements() {
             assert_eq!(result.elapsed, Duration::from_millis(17));
             assert!(result.error.is_none());
             assert!(result.banner.is_none());
+            assert_eq!(result.http_response.as_ref(), Some(&response));
         }
     }
 }
@@ -68,9 +83,20 @@ fn https_probe_information_reaches_results_without_changing_measured_state() {
     for port in [443, 8443] {
         for server in [None, Some(&header)] {
             let mut result = measured_open_tcp_port(port);
-            let (information, detail) = crate::scan::http::response_information(server, true);
-            let expected_information = information.clone();
-            apply_http_probe_result(&mut result, Ok((information, detail.clone())));
+            let mut headers = reqwest::header::HeaderMap::new();
+            if let Some(server) = server {
+                headers.insert(reqwest::header::SERVER, server.clone());
+            }
+            let probe = crate::scan::http::response_result(
+                reqwest::Version::HTTP_11,
+                reqwest::StatusCode::OK,
+                &headers,
+                true,
+            );
+            let expected_information = probe.information.clone();
+            let detail = probe.observation.clone();
+            let response = probe.response.clone();
+            apply_http_probe_result(&mut result, Ok(probe));
             crate::scan::identify::collect_banner(&mut result);
 
             assert_eq!(result.service.as_deref(), Some("https"));
@@ -85,6 +111,7 @@ fn https_probe_information_reaches_results_without_changing_measured_state() {
             assert_eq!(result.elapsed, Duration::from_millis(17));
             assert!(result.error.is_none());
             assert!(result.banner.is_none());
+            assert_eq!(result.http_response.as_ref(), Some(&response));
         }
     }
 }
@@ -112,6 +139,197 @@ fn http_probe_failure_preserves_the_open_port_without_inventing_a_service() {
                 .starts_with("HTTP probe failed: ")
         );
     }
+}
+
+#[test]
+fn http_probe_failure_preserves_earlier_http_identification_and_metadata() {
+    let mut result = measured_open_tcp_port(80);
+    let response = crate::scan::http::response_result(
+        reqwest::Version::HTTP_11,
+        reqwest::StatusCode::OK,
+        &reqwest::header::HeaderMap::new(),
+        false,
+    );
+    let evidence = response.response.clone();
+    apply_http_probe_result(&mut result, Ok(response));
+    let error = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .head("://")
+        .build()
+        .unwrap_err();
+    apply_http_probe_result(&mut result, Err(error));
+    assert_eq!(result.http_response.as_ref(), Some(&evidence));
+    assert_eq!(result.service.as_deref(), Some("http"));
+    assert_eq!(result.status, PortStatus::Open);
+    assert!(
+        result
+            .observation
+            .as_deref()
+            .unwrap()
+            .starts_with("HTTP probe failed:")
+    );
+}
+
+#[tokio::test]
+async fn recognized_greetings_override_http_and_https_port_hints() {
+    for port in [80, 8000, 8080, 8888, 443, 8443] {
+        for (banner, service) in [
+            (b"SSH-2.0-OpenSSH_10.0\r\n".as_slice(), "ssh"),
+            (b"220 (vsFTPd 3.0.5)\r\n", "ftp"),
+            (b"220 mail.example.test ESMTP Postfix\r\n", "smtp"),
+        ] {
+            let mut result = measured_open_tcp_port(port);
+            let mut offset = 0;
+            collect_http(
+                &mut result,
+                ScriptedRead(|buffer: &mut [u8]| {
+                    assert!(offset < banner.len(), "Recognized greeting must stop reads");
+                    buffer[0] = banner[offset];
+                    offset += 1;
+                    Ok(1)
+                }),
+                Duration::from_secs(1),
+                || async { panic!("A port hint must not replace a recognized greeting") },
+            )
+            .await;
+
+            assert_eq!(result.service.as_deref(), Some(service));
+            assert_eq!(result.banner.as_deref(), Some(banner));
+            assert_eq!(result.status, PortStatus::Open);
+            assert_eq!(result.elapsed, Duration::from_millis(17));
+            assert!(result.http_response.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_silent_http_candidate_falls_back_after_dropping_the_measured_stream() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    let mut result = measured_open_tcp_port(8080);
+    collect_http(&mut result, stream, Duration::from_millis(5), || async {
+        assert!(
+            peer.write_all(b"x").await.is_err(),
+            "Measured stream must already be closed"
+        );
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::SERVER,
+            reqwest::header::HeaderValue::from_static("Caddy"),
+        );
+        Ok(crate::scan::http::response_result(
+            reqwest::Version::HTTP_11,
+            reqwest::StatusCode::OK,
+            &headers,
+            false,
+        ))
+    })
+    .await;
+
+    assert_eq!(result.service.as_deref(), Some("http"));
+    assert_eq!(result.observation.as_deref(), Some("Server: Caddy"));
+    assert!(result.banner.is_none());
+    assert_eq!(result.http_response.as_ref().unwrap().status, 200);
+    assert_eq!(result.status, PortStatus::Open);
+}
+
+#[tokio::test]
+async fn an_http_probe_failure_retains_unknown_passive_bytes_and_read_diagnostics() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    let banner = b"unknown greeting\r\n";
+    peer.write_all(banner).await.unwrap();
+    drop(peer);
+    let mut result = measured_open_tcp_port(443);
+    collect_http(&mut result, stream, Duration::from_secs(1), || async {
+        Err(reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .head("://")
+            .build()
+            .unwrap_err())
+    })
+    .await;
+
+    assert_eq!(result.banner.as_deref(), Some(banner.as_slice()));
+    let detail = result.observation.as_deref().unwrap();
+    assert!(detail.starts_with("peer closed connection; HTTP probe failed:"));
+    assert!(result.service.is_none());
+    assert!(result.http_response.is_none());
+    assert!(result.error.is_none());
+    assert_eq!(result.status, PortStatus::Open);
+    assert_eq!(result.elapsed, Duration::from_millis(17));
+}
+
+#[tokio::test]
+async fn a_successful_http_probe_retains_unknown_passive_bytes() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    peer.write_all(b"unknown greeting\r\n").await.unwrap();
+    drop(peer);
+    let mut result = measured_open_tcp_port(80);
+    collect_http(&mut result, stream, Duration::from_secs(1), || async {
+        Ok(crate::scan::http::response_result(
+            reqwest::Version::HTTP_11,
+            reqwest::StatusCode::NOT_FOUND,
+            &reqwest::header::HeaderMap::new(),
+            false,
+        ))
+    })
+    .await;
+
+    assert_eq!(
+        result.banner.as_deref(),
+        Some(b"unknown greeting\r\n".as_slice())
+    );
+    assert_eq!(
+        result.observation.as_deref(),
+        Some("peer closed connection")
+    );
+    assert_eq!(result.service.as_deref(), Some("http"));
+    assert_eq!(result.http_response.as_ref().unwrap().status, 404);
+    assert_eq!(result.status, PortStatus::Open);
+}
+
+#[tokio::test]
+async fn http_collection_does_not_read_or_probe_other_ports_or_scan_methods() {
+    for (port, method, status) in [
+        (22, ScanMode::Tcp, PortStatus::Open),
+        (80, ScanMode::Udp, PortStatus::Open),
+        (80, ScanMode::Syn, PortStatus::Open),
+        (443, ScanMode::Tcp, PortStatus::Closed),
+    ] {
+        let mut result = ScanResult::new(port, method, status, Duration::ZERO);
+        collect_http(
+            &mut result,
+            ScriptedRead(|_: &mut [u8]| panic!("This result must not collect an HTTP greeting")),
+            Duration::from_secs(1),
+            || async { panic!("This result must not run an HTTP probe") },
+        )
+        .await;
+        assert_eq!(result.status, status);
+        assert!(result.banner.is_none());
+        assert!(result.http_response.is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_started_greeting_uses_the_full_banner_deadline() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    peer.write_all(b"SSH-").await.unwrap();
+    let writer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        peer.write_all(b"2.0-OpenSSH_10.0\r\n").await.unwrap();
+    });
+    let (reason, banner) =
+        read_banner_with_greeting_wait(stream, Duration::from_secs(1), Duration::from_millis(5))
+            .await;
+    writer.await.unwrap();
+    assert_eq!(reason, "");
+    assert_eq!(
+        banner.as_deref(),
+        Some(b"SSH-2.0-OpenSSH_10.0\r\n".as_slice())
+    );
 }
 
 // Complete fixture reply: matching XID, accepted REPLY, empty verifier, SUCCESS.
@@ -946,6 +1164,102 @@ async fn collects_banner_across_more_than_eight_short_reads() {
 }
 
 #[tokio::test]
+async fn ssh_identification_after_notices_is_independent_of_read_boundaries() {
+    let data = b"Welcome\r\nNotice\r\nSSH-2.0-OpenSSH_10.0\r\n";
+    for first_chunk in 1..=data.len() {
+        let mut offset = 0;
+        let (reason, banner) = read_banner(
+            ScriptedRead(|buffer: &mut [u8]| {
+                assert!(
+                    offset < data.len(),
+                    "Complete identification must stop reads"
+                );
+                let count = if offset == 0 {
+                    first_chunk
+                } else {
+                    data.len() - offset
+                }
+                .min(buffer.len());
+                buffer[..count].copy_from_slice(&data[offset..offset + count]);
+                offset += count;
+                Ok(count)
+            }),
+            Duration::from_secs(1),
+        )
+        .await;
+
+        assert_eq!(reason, "", "first read: {first_chunk} bytes");
+        assert_eq!(banner.as_deref(), Some(data.as_slice()));
+        let mut result = measured_open_tcp_port(22);
+        result.banner = banner;
+        crate::scan::identify::collect_banner(&mut result);
+        assert_eq!(result.service.as_deref(), Some("ssh"));
+        let information = result.service_information.as_ref().unwrap();
+        assert_eq!(information.product.as_deref(), Some("OpenSSH"));
+        assert_eq!(information.version.as_deref(), Some("10.0"));
+        assert_eq!(result.status, PortStatus::Open);
+        assert_eq!(result.elapsed, Duration::from_millis(17));
+    }
+}
+
+#[tokio::test]
+async fn malformed_http_notice_does_not_stop_later_ssh_identification() {
+    let chunks = [b"HTTP/nonsense\r\n".as_slice(), b"SSH-2.0-OpenSSH_10.0\r\n"];
+    let mut reads = 0;
+    let (reason, banner) = read_banner(
+        ScriptedRead(|buffer: &mut [u8]| {
+            let chunk = chunks[reads];
+            buffer[..chunk.len()].copy_from_slice(chunk);
+            reads += 1;
+            Ok(chunk.len())
+        }),
+        Duration::from_secs(1),
+    )
+    .await;
+
+    assert_eq!(reads, 2);
+    assert_eq!(reason, "");
+    assert_eq!(banner.as_deref(), Some(chunks.concat().as_slice()));
+    let mut result = measured_open_tcp_port(22);
+    result.banner = banner;
+    crate::scan::identify::collect_banner(&mut result);
+    assert_eq!(result.service.as_deref(), Some("ssh"));
+    assert_eq!(result.status, PortStatus::Open);
+}
+
+#[tokio::test]
+async fn unrecognized_lines_are_retained_until_the_peer_closes() {
+    let data = b"Welcome\r\nUnrecognized greeting\r\n";
+    let mut offset = 0;
+    let (reason, banner) = read_banner(
+        ScriptedRead(|buffer: &mut [u8]| {
+            if offset == data.len() {
+                return Ok(0);
+            }
+            buffer[0] = data[offset];
+            offset += 1;
+            Ok(1)
+        }),
+        Duration::from_secs(1),
+    )
+    .await;
+
+    assert_eq!(reason, "peer closed connection");
+    assert_eq!(banner.as_deref(), Some(data.as_slice()));
+}
+
+#[tokio::test]
+async fn an_unrecognized_line_does_not_bypass_the_banner_deadline() {
+    let (reader, mut writer) = tokio::io::duplex(64);
+    let data = b"Welcome\r\n";
+    writer.write_all(data).await.unwrap();
+    let (reason, banner) = read_banner(reader, Duration::from_millis(10)).await;
+
+    assert_eq!(reason, "read timed out");
+    assert_eq!(banner.as_deref(), Some(data.as_slice()));
+}
+
+#[tokio::test]
 async fn banner_collection_stops_at_byte_limit_even_without_a_newline() {
     let mut read_count = 0;
     let (reason, banner) = read_banner(
@@ -958,8 +1272,54 @@ async fn banner_collection_stops_at_byte_limit_even_without_a_newline() {
     )
     .await;
     assert_eq!(read_count, 8);
+    assert_eq!(reason, "banner byte limit reached (512 bytes)");
+    assert_eq!(banner.unwrap(), vec![b'a'; 512]);
+}
+
+#[tokio::test]
+async fn banner_limit_preserves_exact_bytes_across_short_binary_reads() {
+    let data: Vec<u8> = (0..600).map(|index| (index % 256) as u8).collect();
+    let mut offset = 0;
+    let (reason, banner) = read_banner(
+        ScriptedRead(|buffer: &mut [u8]| {
+            let count = 7.min(buffer.len()).min(data.len() - offset);
+            buffer[..count].copy_from_slice(&data[offset..offset + count]);
+            offset += count;
+            Ok(count)
+        }),
+        Duration::from_secs(1),
+    )
+    .await;
+
+    assert_eq!(offset, 512);
+    assert_eq!(reason, "banner byte limit reached (512 bytes)");
+    assert_eq!(banner.as_deref(), Some(&data[..512]));
+}
+
+#[tokio::test]
+async fn identification_completed_at_the_limit_remains_a_successful_read() {
+    let identification = b"SSH-2.0-OpenSSH_10.0\r\n";
+    let mut data = vec![b'a'; 512 - identification.len() - 2];
+    data.extend_from_slice(b"\r\n");
+    data.extend_from_slice(identification);
+    let mut offset = 0;
+    let (reason, banner) = read_banner(
+        ScriptedRead(|buffer: &mut [u8]| {
+            assert!(
+                offset < data.len(),
+                "Complete identification must stop reads"
+            );
+            let count = buffer.len().min(data.len() - offset);
+            buffer[..count].copy_from_slice(&data[offset..offset + count]);
+            offset += count;
+            Ok(count)
+        }),
+        Duration::from_secs(1),
+    )
+    .await;
+
     assert_eq!(reason, "");
-    assert_eq!(banner.unwrap().len(), 512);
+    assert_eq!(banner.as_deref(), Some(data.as_slice()));
 }
 
 #[tokio::test]
@@ -974,10 +1334,11 @@ async fn retries_interrupted_reads_without_losing_partial_banner() {
                     Ok(1)
                 }
                 2 => Err(std::io::Error::from(std::io::ErrorKind::Interrupted)),
-                _ => {
+                3 => {
                     buffer[0] = b'\n';
                     Ok(1)
                 }
+                _ => Ok(0),
             }
         }),
         Duration::from_secs(1),

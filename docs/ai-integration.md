@@ -16,6 +16,16 @@ For a multi-target scan, each unique host has a separate measured report and opt
 
 The prompt contains up to eight measured outcomes, with open ports first, and up to 160 characters of each observation or error. It includes closed and uncertain outcomes so the agent can explain a scan even when nothing is open. Product and version text from banners and HTTP headers are the starting point, including space-separated banners such as `220 (vsFTPd 3.0.5)`. Port numbers alone are insufficient for identifying a product.
 
+Completed HTTP HEAD responses also supply an escaped metadata preview of up to
+512 characters, including the request scheme, negotiated HTTP version, status,
+and selected identification headers. Capture-limit flags and a separate prompt
+preview marker disclose missing data. The assessment retains the captured bytes
+independently of this preview and parsed product/version fields. Cookies,
+credential headers, and redirect-location headers are not selected for capture.
+See [service evidence and bounds](service-identification.md#http-candidate-selection-and-evidence).
+This enriches the existing opt-in interpretation; it does not let the model
+execute network probes.
+
 Supported SMTP greetings supply structured service, product, and version fields to the existing AI context when included in its observation limit. For example, `220 mail.example.test ESMTP Exim 4.98` supplies `smtp`, `Exim`, and `4.98`; a Postfix greeting without a version leaves that field unknown. These fields are self-reported banner observations, and missing versions must not be invented. SMTP identification itself is passive and does not enable AI or trigger provider calls.
 
 When search is configured, the prompt requires general web searches for CVEs and affected versions, followed by searches restricted to `site:exploit-db.com/exploits` for public exploit references. The model can refine searches using retrieved CVE IDs. It must compare vendor and distribution advisories, package revisions, backported fixes, prerequisites and contradictory evidence. It must cite retrieved sources and label uncertainty. For example, [Debian identifies CVE-2025-14242 as originating in a Red Hat specific patch](https://security-tracker.debian.org/tracker/CVE-2025-14242); an upstream banner version alone does not establish that this CVE applies.

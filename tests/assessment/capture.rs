@@ -40,6 +40,45 @@ fn results() -> Vec<ScanResult> {
 }
 
 #[test]
+fn target_capture_retains_http_response_evidence_without_shortening_it() {
+    use crate::model::http::{HttpHeaderEvidence, HttpResponseEvidence};
+
+    let mut record = record("192.0.2.10");
+    record.settings.ports = vec![80];
+    let header = vec![b'x'; 200];
+    let allocation = header.as_ptr();
+    let mut result = ScanResult::new(80, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    result.service = Some("http".into());
+    result.http_response = Some(HttpResponseEvidence {
+        is_https: false,
+        version: "HTTP/1.1".into(),
+        status: 200,
+        headers: vec![HttpHeaderEvidence {
+            name: "server".into(),
+            value: header,
+            truncated: false,
+        }],
+        headers_truncated: false,
+    });
+    let mut observations = Some(vec![result]);
+    capture_targets(
+        &mut record,
+        |_, _| ScanOutcome {
+            effective_concurrency: Some(1),
+            result: Ok(observations.take().unwrap()),
+        },
+        |target| assert!(target.results[0].http_response.is_some()),
+    )
+    .unwrap();
+
+    let response = record.targets[0].results[0].http_response.as_ref().unwrap();
+    assert_eq!(response.headers[0].value.as_ptr(), allocation);
+    assert_eq!(response.headers[0].value, vec![b'x'; 200]);
+    assert_eq!(response.status, 200);
+    assert!(record.finished_at.is_some());
+}
+
+#[test]
 fn capture_rejects_reuse_without_rescanning_or_overwriting_prior_evidence() {
     for completed in [false, true] {
         let mut record = record("192.0.2.10");

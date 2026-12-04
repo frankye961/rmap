@@ -24,6 +24,7 @@ fn preserves_scan_method_while_normalizing_transport_for_all_modes() {
         assert_eq!(result.status, status);
         assert_eq!(result.port, 1883);
         assert_eq!(result.elapsed, elapsed);
+        assert!(result.http_response.is_none());
     }
     assert_eq!(ScanMode::Fin.as_str(), "fin");
 }

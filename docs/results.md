@@ -51,7 +51,16 @@ under the original deadline. ICMP interpretation and retries are not implemented
 retain packet captures to investigate silence or unexpected replies. Console
 output does not persist the raw headers or the probe's sequence/ACK values.
 
-For most open TCP ports, the scanner passively reads up to 512 bytes, stopping at a newline, a read timeout, a closed connection, or the byte limit. `ScanResult.banner` preserves the collected bytes, while `observation` records the stop reason separately. A complete supported SSH identification line gives the port an `ssh` service label. For OpenSSH, identification also stores the product, software version, and optional distribution comments separately; for example, `OpenSSH`, `10.0p2`, and `Debian-7+deb13u4`. Unknown SSH implementations retain an `ssh` label without guessed product/version fields. Other banners are retained even when the service is unknown.
+For most open TCP ports, the scanner passively reads up to 512 bytes, stopping when an existing parser recognizes a complete service identification line, at a read timeout, a closed connection, or the byte limit. Unrecognized greeting lines do not stop collection; an SSH identification following a notice can therefore be collected across separate reads. `ScanResult.banner` preserves the collected bytes, while `observation` records the stop reason separately. A complete supported SSH identification line gives the port an `ssh` service label. For OpenSSH, identification also stores the product, software version, and optional distribution comments separately; for example, `OpenSSH`, `10.0p2`, and `Debian-7+deb13u4`. Unknown SSH implementations retain an `ssh` label without guessed product/version fields. Other banners are retained even when the service is unknown.
+
+Passive HTTP identification requires a complete CRLF-terminated status line
+using `HTTP/1.0` or `HTTP/1.1`, a three-digit ASCII status code from 100 through
+599, and the required space separators. The optional reason phrase can be empty;
+its bytes must follow the status-line grammar. An `HTTP/` prefix alone does not
+identify HTTP or stop banner collection. This checks status-line evidence rather
+than validating an entire response or proving software identity. See
+[RFC 9112, section 4](https://www.rfc-editor.org/rfc/rfc9112.html#section-4) and
+[RFC 9110, section 15](https://www.rfc-editor.org/rfc/rfc9110.html#section-15).
 
 ### FTP and SMTP identification
 
@@ -65,21 +74,44 @@ For SMTP, the parser searches the greeting for a separate `Postfix` or `Exim` to
 | `220 mail.example.test ESMTP Exim 4.98` | smtp | Exim | 4.98 |
 | `220 mail.example.test ESMTP ready` | smtp | Unknown | Unknown |
 
-These are parser examples, not live scan results. SMTP identification is passive: rmap does not send `EHLO`, negotiate `STARTTLS`, or probe SMTP over implicit TLS. Slash-style product/version tokens and complete multiline greeting collection are not implemented. The banner reader stops after receiving a newline, so identification cannot rely on later greeting lines. Banners are self-reported observations, not verified software identities or vulnerability findings.
+These are parser examples, not live scan results. SMTP identification is passive: rmap does not send `EHLO`, negotiate `STARTTLS`, or probe SMTP over implicit TLS. Slash-style product/version tokens and complete multiline greeting collection are not implemented. The banner reader stops once an existing parser recognizes an identification line; it does not wait for an entire multiline greeting. Unrecognized lines are retained while collection continues within the same deadline and byte limit. Banners are self-reported observations, not verified software identities or vulnerability findings.
 
 Reporting creates a printable preview from at most 64 banner bytes, escapes control bytes, and removes a trailing line ending. Longer banners receive a truncation marker. When reading stops after receiving some data, the report includes both the preview and the stop reason, such as `partial banner (read timed out)`. Creating this preview does not shorten or modify the stored bytes.
 
-For open ports 80, 8000, 8080, and 8888, the scanner automatically makes an HTTP `HEAD` request. These ports select a probe; a valid response establishes the `http` label, even without a `Server` header. The report shows an escaped preview of that header when present. The HTTP probe does not follow redirects or use a configured proxy. It does not display HTTP status codes. A failed probe or banner read does not change a successful TCP connection into a closed result.
+If no supported identification is found before the collection buffer reaches
+512 bytes, the stop reason is `banner byte limit reached (512 bytes)`. The report
+and AI context retain that reason alongside the captured bytes. It means
+collection stopped at the cap; it does not prove that more bytes were available
+or that the service response was complete. This collection limit is separate
+from the 64-byte display preview. A recognized identification completed at the
+512-byte boundary still takes the successful-identification path.
 
-Open ports 443 and 8443 use an HTTPS `HEAD` request with TLS verification enabled.
-Successful responses are labeled `https`; errors remain probe observations on an
-open TCP result. A port number by itself does not establish HTTPS.
+Open ports 80, 8000, 8080, 8888, 443, and 8443 first get a passive greeting
+opportunity: up to 200 ms for the first byte, capped by `--timeout-ms`. Once a
+greeting starts, its collection retains the original full banner deadline.
+Recognized service evidence takes precedence over the port hint; SSH on 8080,
+for example, remains SSH and receives no HTTP HEAD probe. Unknown greeting bytes
+and read diagnostics survive any subsequent HTTP success or failure.
 
-The original `Server` header is parsed before display truncation. A single product
+If no supported greeting identifies the service, ports 80, 8000, 8080, and 8888
+select HTTP HEAD; 443 and 8443 select HTTPS HEAD with TLS verification enabled.
+The original connection closes first, and the separate HEAD request has its own
+`--timeout-ms` budget. A valid response establishes the protocol label even
+without a Server header. Redirects and configured proxies remain disabled.
+The console keeps its concise Server preview and does not add HTTP status codes.
+A failed probe or banner read never changes the confirmed-open connection state.
+
+`ScanResult.http_response` retains the response version, status, scheme, and
+selected header bytes separately from parsed identity and display text. Metadata
+is capped at 32 selected values and 4096 bytes of names plus values, with explicit
+truncation flags. It is client-decoded evidence rather than raw wire data. See
+[header selection and limits](service-identification.md#http-candidate-selection-and-evidence).
+
+A complete captured `Server` header is parsed before display truncation. A single product
 such as `Caddy`, or a product/version such as `Apache/2.4.68`, populates
 `ScanResult.service_information`. One optional parenthesized comment is preserved
 separately: `Apache/2.4.68 (Debian)` supplies product `Apache`, version `2.4.68`,
-and comment `Debian`. Missing, undecodable, malformed, or unsupported headers keep
+and comment `Debian`. Missing, clipped, undecodable, malformed, or unsupported headers keep
 HTTP or HTTPS identified with unknown software fields. Multiple products and nested or
 multiple comments are outside this initial parser's scope. These are advertised
 software details; a comment such as `Debian` is not confirmed OS detection.
