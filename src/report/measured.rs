@@ -1,8 +1,9 @@
 //! Presentation of measured results and separate AI interpretation.
 
-use super::constants::{ERROR_PREVIEW_BYTES, RPC_TABLE_WIDTH, SCAN_TABLE_WIDTH};
+use super::constants::{ERROR_PREVIEW_BYTES, PORT_HINT_WIDTH, RPC_TABLE_WIDTH, SCAN_TABLE_WIDTH};
 use crate::model::{PortStatus, ScanMode, ScanResult};
 use crate::utils::banner::{PREVIEW_BYTES, escape_bytes};
+use crate::utils::services;
 
 pub fn print_results(target: &str, results: &[ScanResult], open_only: bool, mode: ScanMode) {
     write_results(
@@ -36,8 +37,13 @@ fn write_results(
     }
     writeln!(
         output,
-        "{:<9} {:<14} {:<9} {:>11}  DETAIL",
-        "PORT", "STATE", "SERVICE", "ELAPSED"
+        "{:<9} {:<14} {:<9} {:<hint_width$} {:>11}  DETAIL",
+        "PORT",
+        "STATE",
+        "SERVICE",
+        "PORT HINT",
+        "ELAPSED",
+        hint_width = PORT_HINT_WIDTH
     )?;
     writeln!(output, "{}", "-".repeat(SCAN_TABLE_WIDTH))?;
 
@@ -63,6 +69,12 @@ fn write_results(
         write_timeout_notes(output, results)?;
     }
     write_rpc_mappings(output, results)?;
+    if displayed > 0 {
+        writeln!(
+            output,
+            "\nPORT HINT = registered/default association; SERVICE requires observed protocol evidence."
+        )?;
+    }
     Ok(())
 }
 
@@ -291,12 +303,22 @@ fn format_result(result: &ScanResult) -> String {
             .to_string()
     };
     format!(
-        "{:<9} {:<14} {:<9} {:>8.2} ms  {detail}",
+        "{:<9} {:<14} {:<9} {:<hint_width$} {:>8.2} ms  {detail}",
         format!("{}/{}", result.port, result.transport.as_str()),
         status,
         result.service.as_deref().unwrap_or("-"),
-        result.elapsed.as_secs_f64() * 1_000.0
+        port_hint(result),
+        result.elapsed.as_secs_f64() * 1_000.0,
+        hint_width = PORT_HINT_WIDTH
     )
+}
+
+fn port_hint(result: &ScanResult) -> String {
+    let names = services::hints(result.port, result.transport).join(",");
+    if names.len() <= PORT_HINT_WIDTH {
+        return if names.is_empty() { "-".into() } else { names };
+    }
+    format!("{}...", escape_bytes(names.as_bytes(), PORT_HINT_WIDTH - 3))
 }
 
 fn format_preview(data: &[u8]) -> String {

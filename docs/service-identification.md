@@ -1,8 +1,12 @@
 # Service identification
 
+See [service coverage, port hints, MQTT, and Kafka](mqtt-kafka-identification.md)
+for broad offline name associations and the new bounded TCP probes. SERVICE
+requires protocol evidence; PORT HINT remains unconfirmed.
+
 ## HTTP candidate selection and evidence
 
-HTTP/HTTPS candidate ports first receive a passive greeting opportunity on the
+HTTP/HTTPS candidate ports, including HTTP on 9080, first receive a passive greeting opportunity on the
 measured TCP connection. The first byte must arrive within the smaller of 200 ms
 and `--timeout-ms`. Once bytes arrive, banner collection can continue until the
 original `--timeout-ms` deadline, without resetting it on each read. A recognized
@@ -13,7 +17,7 @@ normal active request without adding an expected-silence diagnostic to the row.
 Unknown greeting bytes and available read diagnostics remain stored if the
 active HTTP request is attempted. The initial stream closes before the separate
 HTTP connection, retaining the existing descriptor budget. The HEAD request has
-its own `--timeout-ms` budget. RPC, NFS, and SMB candidate behavior is unchanged.
+its own `--timeout-ms` budget. RPC, NFS, and SMB candidates now also prefer a recognized passive greeting before their existing probes.
 
 A completed HEAD response adds `ScanResult.http_response`: request scheme,
 negotiated HTTP version, status code, and selected header values. Selected names

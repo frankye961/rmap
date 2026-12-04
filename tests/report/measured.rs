@@ -4,6 +4,28 @@ use super::format_result;
 use crate::model::{PortStatus, ScanMode, ScanResult};
 
 #[test]
+fn port_hints_and_confirmed_services_have_different_columns() {
+    let mut result = ScanResult::new(1883, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    let line = format_result(&result);
+    let fields: Vec<_> = line.split_whitespace().collect();
+    assert_eq!(fields[2], "-");
+    assert_eq!(fields[3], "mqtt");
+    result.service = Some("ssh".into());
+    let line = format_result(&result);
+    let fields: Vec<_> = line.split_whitespace().collect();
+    assert_eq!(fields[2], "ssh");
+    assert_eq!(fields[3], "mqtt");
+}
+
+#[test]
+fn registry_names_are_not_fabricated_for_unassigned_ports() {
+    let result = ScanResult::new(0, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    let line = format_result(&result);
+    let fields: Vec<_> = line.split_whitespace().collect();
+    assert_eq!(fields[2], "-");
+    assert_eq!(fields[3], "-");
+}
+#[test]
 fn console_filtering_does_not_remove_observations_from_the_assessment() {
     use crate::assessment::{capture_targets, start_assessment};
     use crate::model::ScanOutcome;
@@ -258,6 +280,7 @@ fn displays_smb_dialect_as_protocol_evidence_without_a_software_version() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     crate::mapper::service_information::apply_service_information(&mut result, information);
     let line = format_result(&result);
@@ -287,6 +310,7 @@ fn displays_mapped_rpc_information_without_a_fabricated_software_version() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     crate::mapper::service_information::apply_service_information(&mut result, information);
     let line = format_result(&result);
@@ -332,6 +356,7 @@ fn reports_transport_uncertainty_and_elapsed_time() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     let line = format_result(&result);
     assert!(line.starts_with("53/udp"));
@@ -361,6 +386,7 @@ fn shows_safe_banner_preview_and_preserves_full_bytes_and_stop_reason() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     for reason in ["read timed out", "banner byte limit reached (512 bytes)"] {
         result.observation = Some(reason.into());
@@ -414,6 +440,7 @@ fn strips_banner_line_ending_without_quotes_or_empty_reason() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     assert!(format_result(&result).ends_with("SSH-2.0-OpenSSH_10.0"));
 }
@@ -441,6 +468,7 @@ fn measured_results() -> Vec<ScanResult> {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     })
     .collect()
 }

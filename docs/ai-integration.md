@@ -16,6 +16,13 @@ For a multi-target scan, each unique host has a separate measured report and opt
 
 The prompt contains up to eight measured outcomes, with open ports first, and up to 160 characters of each observation or error. It includes closed and uncertain outcomes so the agent can explain a scan even when nothing is open. Product and version text from banners and HTTP headers are the starting point, including space-separated banners such as `220 (vsFTPd 3.0.5)`. Port numbers alone are insufficient for identifying a product.
 
+Port hints are explicitly marked unconfirmed and remain separate from observed
+service fields. They cannot establish a product/version or justify a CVE claim.
+MQTT/Kafka probes additionally retain bounded request/reply evidence, separate
+identification elapsed time, and errors; a short escaped response preview enters
+the existing opt-in context. MQTT protocol level and Kafka API version ranges
+are not software release versions. No active AI tools are added by this work.
+
 Completed HTTP HEAD responses also supply an escaped metadata preview of up to
 512 characters, including the request scheme, negotiated HTTP version, status,
 and selected identification headers. Capture-limit flags and a separate prompt

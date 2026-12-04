@@ -1,12 +1,13 @@
 //! Select bounded identification exchanges and apply evidence without changing measurements.
 
-use super::banner::{read_banner, read_banner_with_greeting_wait};
+use super::banner::{PASSIVE_GREETING_WAIT, read_banner, read_banner_with_greeting_wait};
 use crate::mapper::service_information::apply_service_information;
 use crate::model::http::HttpProbeResult;
 use crate::model::rpc::RpcMapping;
 use crate::model::service_information::ServiceInformation;
+use crate::model::service_probe::ServiceProbeOutcome;
 use crate::model::{PortStatus, ScanMode, ScanResult};
-use crate::scan::{http, identify, nfs, rpc, smb};
+use crate::scan::{http, identify, kafka, mqtt, nfs, rpc, smb};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -23,10 +24,14 @@ pub(super) async fn collect_service(
 ) {
     if http::is_http_candidate(target.port()) || http::is_https_candidate(target.port()) {
         collect_http(result, stream, timeout, || http::probe(target, timeout)).await;
+    } else if mqtt::is_candidate(target.port()) {
+        collect_binary(result, stream, timeout, || mqtt::probe(target, timeout)).await;
+    } else if kafka::is_candidate(target.port()) {
+        collect_binary(result, stream, timeout, || kafka::probe(target, timeout)).await;
     } else if rpc::is_rpc_candidate(target.port()) {
-        // Close the measured connection before opening a probe connection.
-        // Descriptor budgeting allows only one live TCP connection per task.
-        drop(stream);
+        if collect_greeting(result, stream, timeout).await {
+            return;
+        }
         collect_rpc(result, timeout, |_xid, _deadline, _limit| {
             rpc::probe(target, _xid, _deadline, _limit)
         })
@@ -36,13 +41,17 @@ pub(super) async fn collect_service(
         })
         .await;
     } else if nfs::is_nfs_candidate(target.port()) {
-        drop(stream);
+        if collect_greeting(result, stream, timeout).await {
+            return;
+        }
         collect_nfs(result, timeout, |_xid, _deadline, _limit| {
             nfs::probe(target, _xid, _deadline, _limit)
         })
         .await;
     } else if smb::is_smb_candidate(target.port()) {
-        drop(stream);
+        if collect_greeting(result, stream, timeout).await {
+            return;
+        }
         collect_smb(result, timeout, |_message_id, _guid, _deadline, _limit| {
             smb::probe(target, _message_id, _guid, _deadline, _limit)
         })
@@ -72,8 +81,18 @@ pub(super) async fn collect_http<F, Fut>(
     {
         return;
     }
+    if !collect_greeting(result, stream, timeout).await {
+        apply_http_probe_result(result, probe().await);
+    }
+}
+
+async fn collect_greeting(
+    result: &mut ScanResult,
+    stream: impl AsyncRead + Unpin,
+    timeout: Duration,
+) -> bool {
     let (observation, banner) =
-        read_banner_with_greeting_wait(stream, timeout, http::PASSIVE_GREETING_WAIT).await;
+        read_banner_with_greeting_wait(stream, timeout, PASSIVE_GREETING_WAIT).await;
     if banner.as_ref().is_some_and(|bytes| !bytes.is_empty()) {
         result.banner = banner;
         if !observation.is_empty() {
@@ -83,10 +102,42 @@ pub(super) async fn collect_http<F, Fut>(
     } else if observation != "read timed out" && !observation.is_empty() {
         append_observation(result, &observation);
     }
-    if result.service.is_none() {
-        // The measured stream has been dropped before opening the HTTP probe connection.
-        apply_http_probe_result(result, probe().await);
+    result.service.is_some()
+}
+
+/// Share greeting precedence and evidence mapping while protocol validators remain separate.
+pub(super) async fn collect_binary<F, Fut>(
+    result: &mut ScanResult,
+    stream: impl AsyncRead + Unpin,
+    timeout: Duration,
+    probe: F,
+) where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = ServiceProbeOutcome>,
+{
+    if result.method != ScanMode::Tcp
+        || result.transport != ScanMode::Tcp
+        || result.status != PortStatus::Open
+        || !(mqtt::is_candidate(result.port) || kafka::is_candidate(result.port))
+        || result.service.is_some()
+    {
+        return;
     }
+    if collect_greeting(result, stream, timeout).await {
+        return;
+    }
+    // The measured stream is closed before the active protocol connection opens.
+    let outcome = probe().await;
+    if let Some(information) = outcome.information {
+        apply_service_probe_result(result, Ok(information), &outcome.evidence.protocol);
+    }
+    if let Some(error) = &outcome.evidence.error {
+        append_observation(
+            result,
+            &format!("{} probe: {error}", outcome.evidence.protocol),
+        );
+    }
+    result.probe_evidence = Some(outcome.evidence);
 }
 
 pub(super) fn apply_http_probe_result(

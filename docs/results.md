@@ -2,6 +2,15 @@
 
 Each report row includes the port, connection state, an optional service label, the elapsed time, and a detail. For TCP, elapsed time measures the initial connection attempt and excludes later banner reads or HTTP/HTTPS/RPC probes. For UDP, it measures socket setup, sending, and waiting for a response.
 
+`SERVICE` is supported by observed protocol evidence. `PORT HINT` is a separate,
+unconfirmed registered/default association from the bundled catalog; several
+names can share a port. A hint does not establish a running service, version,
+vulnerability, or authorization. Long hints are shortened for the console.
+Unknown or unassigned associations remain `-`. Hints are available for both TCP
+and UDP, including TCP raw-scan results, without sending identification packets.
+Only TCP connect mode runs the application probes described below. See
+[coverage and source limits](mqtt-kafka-identification.md).
+
 | State | What it means here |
 | --- | --- |
 | `open` | The TCP connection succeeded, a matching SYN/ACK was received, or a UDP response was received. This alone does not identify a service or prove a vulnerability. |
@@ -86,14 +95,14 @@ or that the service response was complete. This collection limit is separate
 from the 64-byte display preview. A recognized identification completed at the
 512-byte boundary still takes the successful-identification path.
 
-Open ports 80, 8000, 8080, 8888, 443, and 8443 first get a passive greeting
+Open ports 80, 8000, 8080, 8888, 9080, 443, and 8443 first get a passive greeting
 opportunity: up to 200 ms for the first byte, capped by `--timeout-ms`. Once a
 greeting starts, its collection retains the original full banner deadline.
 Recognized service evidence takes precedence over the port hint; SSH on 8080,
 for example, remains SSH and receives no HTTP HEAD probe. Unknown greeting bytes
 and read diagnostics survive any subsequent HTTP success or failure.
 
-If no supported greeting identifies the service, ports 80, 8000, 8080, and 8888
+If no supported greeting identifies the service, ports 80, 8000, 8080, 8888, and 9080
 select HTTP HEAD; 443 and 8443 select HTTPS HEAD with TLS verification enabled.
 The original connection closes first, and the separate HEAD request has its own
 `--timeout-ms` budget. A valid response establishes the protocol label even

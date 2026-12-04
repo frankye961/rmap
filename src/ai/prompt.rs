@@ -6,6 +6,7 @@ use super::constants::{
 use crate::model::http::HttpResponseEvidence;
 use crate::model::{CveCandidate, PortStatus, ScanResult};
 use crate::utils::banner::{banner_text, escape_bytes};
+use crate::utils::services;
 
 pub(super) fn instructions() -> String {
     include_str!("prompts/research.txt")
@@ -66,6 +67,13 @@ fn append_observation(prompt: &mut String, result: &ScanResult) {
         detail.replace(['\r', '\n'], " "),
         result.method.as_str()
     ));
+    let hints = services::hints(result.port, result.transport);
+    if !hints.is_empty() {
+        prompt.push_str(&format!(
+            "  Port hints (unconfirmed; not service evidence): {}\n",
+            hints.join(", ")
+        ));
+    }
     if let Some(information) = &result.service_information {
         prompt.push_str(&format!(
             "  Banner identification: {}/{}; product {}; version {}; comments {}\n",
@@ -78,6 +86,22 @@ fn append_observation(prompt: &mut String, result: &ScanResult) {
     }
     if let Some(response) = &result.http_response {
         append_http_response(prompt, response);
+    }
+    if let Some(evidence) = &result.probe_evidence {
+        let response: String = escape_bytes(&evidence.response, MAX_DETAIL_CHARS)
+            .chars()
+            .take(MAX_DETAIL_CHARS)
+            .collect();
+        let error: String = evidence
+            .error
+            .as_deref()
+            .unwrap_or("none")
+            .chars()
+            .take(MAX_DETAIL_CHARS)
+            .collect();
+        prompt.push_str(&format!("  Active {} evidence: request {} bytes; response {} bytes; elapsed {:.2} ms; error {}; reply preview {}\n",
+            evidence.protocol, evidence.request.len(), evidence.response.len(), evidence.elapsed.as_secs_f64()*1000.0,
+            error.replace(['\r','\n'], " "), response));
     }
     if banner_text.is_some()
         && let Some(reason) = result

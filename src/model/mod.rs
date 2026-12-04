@@ -6,6 +6,7 @@ pub mod http;
 pub mod rpc;
 mod scan_outcome;
 pub mod service_information;
+pub mod service_probe;
 pub mod smb;
 pub mod syn;
 
@@ -13,7 +14,7 @@ use self::rpc::RpcMapping;
 use self::service_information::ServiceInformation;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ScanMode {
     Tcp,
     Udp,
@@ -55,6 +56,7 @@ pub struct ScanResult {
     pub service_information: Option<ServiceInformation>,
     /// Bounded active HTTP metadata, independent of passive banner bytes and parsed identity.
     pub http_response: Option<http::HttpResponseEvidence>,
+    pub probe_evidence: Option<service_probe::ServiceProbeEvidence>,
     /// Advertised registrations, separate from measured port states.
     /// None means no successful enumeration; Some(empty) means an empty DUMP result.
     pub rpc_mappings: Option<Vec<RpcMapping>>,
@@ -76,6 +78,7 @@ impl ScanResult {
             banner: None,
             service_information: None,
             http_response: None,
+            probe_evidence: None,
             rpc_mappings: None,
             method,
         }

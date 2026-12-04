@@ -60,7 +60,7 @@ rmap --help
 Cargo's installation directory, usually `~/.cargo/bin`, must be on `PATH`. Reinstall after source changes when invoking the installed `rmap`; building the project alone does not update that executable.
 
 After installation, `rmap --help` prints the startup banner with version
-`v0.8.1` without starting a scan. The same check can be made directly with
+`v0.8.2` without starting a scan. The same check can be made directly with
 `./target/release/rmap --help`.
 
 ## CLI options
@@ -252,7 +252,7 @@ by `cargo build --release`.
 
 When `--ports` is omitted or its value contains a range, only confirmed `open` ports are printed in the measured table, or `unfiltered` results in ACK mode. UDP `open|filtered` rows are hidden. TCP connect, SYN and UDP reports give the number of open ports shown and total scanned, or say no open ports were found. ACK reports instead count unfiltered responses, timeouts and local failures without making an open-port claim. This filters presentation only: all outcomes remain available for progress and bounded AI context. With an explicit list of individual ports, every selected outcome is displayed. A range in exclusions alone does not change this mode.
 
-TCP connects and then collects a passive banner, or automatically sends a `HEAD` probe using HTTP on confirmed-open ports 80, 8000, 8080, and 8888, or HTTPS on ports 443 and 8443. The port only selects a probe; a successful response supplies the `http` or `https` service label. UDP sends an empty datagram; protocol-specific UDP requests and service identification are not implemented. A UDP timeout is reported as `open|filtered` because a listening service may ignore that datagram.
+TCP connects and then collects a passive banner, or automatically sends a `HEAD` probe using HTTP on confirmed-open ports 80, 8000, 8080, 8888, and 9080, or HTTPS on ports 443 and 8443. The port only selects a probe; a successful response supplies the `http` or `https` service label. UDP sends an empty datagram; protocol-specific UDP requests and service identification are not implemented. A UDP timeout is reported as `open|filtered` because a listening service may ignore that datagram.
 
 HTTP identification parses a single product or product/version and an optional
 parenthesized comment from the original `Server` header. For example,
