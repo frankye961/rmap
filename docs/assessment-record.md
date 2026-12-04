@@ -50,7 +50,7 @@ when scheduling subsequently fails. It is not recalculated after the scan.
 Existing `ScanResult` values remain the observations. Do not invent another
 port-state enum or copy only the console table. Keep every collected result,
 including closed ports, uncertain states, local failures, raw banner bytes,
-service information, bounded active HTTP response metadata, diagnostics, and timings. Console filtering affects
+service information, bounded active HTTP response metadata, MQTT/Kafka probe evidence, diagnostics, and timings. Console filtering affects
 presentation only. SYN, ACK, and FIN remain methods over TCP; the existing
 model preserves that distinction.
 

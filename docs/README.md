@@ -9,6 +9,7 @@ uncertainty and model interpretation remain distinct.
 - [Usage and CLI reference](usage.md): targets, ports, modes, defaults and troubleshooting.
 - [Reading results](results.md): state semantics, banner previews and uncertainty.
 - [Service identification](service-identification.md): candidate probes and their limits.
+- [Service coverage, MQTT, and Kafka](mqtt-kafka-identification.md): port hints, validated probes, evidence, and sources.
 - [Recorded console example](examples.md): anonymized scan and historical AI output.
 - [AI integration](ai-integration.md): environment settings, prompts and bounded research.
 
@@ -17,7 +18,8 @@ uncertainty and model interpretation remain distinct.
 - [Architecture](architecture.md): control flow, models and evidence boundaries.
 - [Project layout](project-layout.md): module map, constants and offline tests.
 - [Assessment record](assessment-record.md): in-memory run/target capture, worker metadata, failure semantics, and deferred persistence.
-- [0.8.1 release notes](releases/0.8.1.md): banner completion, HTTP evidence, validation, and limits.
+- [0.8.2 release notes](releases/0.8.2.md): port hints, MQTT/Kafka probes, development experiment, and limits.
+- [0.8.1 release notes](releases/0.8.1.md): banner completion and HTTP evidence fixes.
 - [0.8.0 release notes](releases/0.8.0.md): assessment capture foundation and deferred persistence.
 - [Research direction](research.md): reproducibility and later assessment work.
 - [SYN versus ACK experiment](experiments/syn-vs-ack.md): question, hypothesis,

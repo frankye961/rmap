@@ -2,7 +2,7 @@
 
 rmap selects HTTPS probes on confirmed-open TCP ports 443 and 8443 when the
 initial passive greeting does not identify a service.
-HTTP candidates remain 80, 8000, 8080, and 8888. These are probe-selection hints;
+HTTP candidates remain 80, 8000, 8080, 8888, and 9080. These are probe-selection hints;
 the port number alone does not establish which service is running.
 
 ## How the code fits together

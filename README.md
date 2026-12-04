@@ -1,6 +1,6 @@
 # rmap (ALPHA version)
 
-Current version: **0.8.1**.
+Current version: **0.8.2**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -36,18 +36,19 @@ export, and comparison remain planned. See
 | Target selection | IPv4 lists and CIDR, first-occurrence deduplication, up to 4,096 unique hosts |
 | Scheduling | Bounded Tokio concurrency with descriptor budgeting; hosts run sequentially |
 | Passive identification | SSH, supported FTP/SMTP greetings, and validated HTTP/1.x status lines |
-| Active identification | HTTP/HTTPS HEAD, portmapper NULL/DUMP, NFSv3 NULL, SMB2 NEGOTIATE |
-| Evidence | Measured states, timings, raw passive banners, bounded HTTP response metadata, read/probe diagnostics, structured service information |
+| Active identification | HTTP/HTTPS HEAD, MQTT CONNECT/CONNACK, Kafka ApiVersions, portmapper NULL/DUMP, NFSv3 NULL, SMB2 NEGOTIATE |
+| Port hints | Separate offline TCP/UDP registered/default associations, explicitly unconfirmed |
+| Evidence | Measured states, timings, raw passive banners, bounded HTTP metadata and MQTT/Kafka request/reply evidence, diagnostics, structured service information |
 | Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 
-Release **0.8.1** fixes premature banner completion, reports the collection byte
-limit, and validates passive HTTP status lines. HTTP/HTTPS candidates first get
-a bounded passive greeting opportunity so recognized services take precedence
-over port hints. Selected HTTP response metadata stays separate from parsed
-identity and console previews. Assessment records remain in memory and are
-discarded on exit. See the [release notes](docs/releases/0.8.1.md) and
-[assessment capture guide](docs/assessment-record.md).
+Release **0.8.2** adds separate `PORT HINT` labels from an offline
+registered/default-service catalog, MQTT identification on TCP 1883, Kafka
+identification on TCP 9092, and HTTP probing on 9080. Hints cover known port
+associations broadly; only validated replies populate `SERVICE`. See the
+[service coverage guide](docs/mqtt-kafka-identification.md) and
+[catalog provenance/update instructions](data/README.md).
+Assessment records remain memory-only. See the [release notes](docs/releases/0.8.2.md).
 
 Open ports and advertised banners do not prove vulnerability. UDP silence and
 TCP timeouts retain uncertainty. RPC registrations are advertised endpoints,
@@ -146,7 +147,7 @@ and the [recorded console example](docs/examples.md).
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
 | [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and deferred export |
-| [0.8.1 release notes](docs/releases/0.8.1.md) | Banner and HTTP evidence fixes, validation, and limitations |
+| [0.8.2 release notes](docs/releases/0.8.2.md) | Broader service coverage, supervised AI-development experiment, validation, and limits |
 | [Project layout](docs/project-layout.md) | Source responsibilities, constants, and test organization |
 | [AI integration](docs/ai-integration.md) | Settings, prompts, search bounds, and optional local advisories |
 | [Research](docs/research.md) | Research direction and reproducible experiment guidance |

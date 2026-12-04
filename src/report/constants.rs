@@ -1,6 +1,7 @@
 //! Console layout and truncation bounds, independent of network collection limits.
 
-pub(super) const SCAN_TABLE_WIDTH: usize = 82;
+pub(super) const SCAN_TABLE_WIDTH: usize = 105;
+pub(super) const PORT_HINT_WIDTH: usize = 22;
 pub(super) const RPC_TABLE_WIDTH: usize = 51;
 pub(super) const ERROR_PREVIEW_BYTES: usize = 240;
 pub(super) const AI_TITLE_RULE_WIDTH: usize = 55;

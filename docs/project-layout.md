@@ -21,6 +21,7 @@ src/
 │   ├── ai.rs                   Interpretation, advisory and web evidence data
 │   ├── assessment.rs           In-memory run settings, target executions, and original results
 │   ├── http.rs                 Bounded response metadata and completed HTTP probe data
+│   ├── service_probe.rs        Active MQTT/Kafka request/reply bytes, errors, and timing
 │   ├── scan_outcome.rs         Scheduler limit and scan success/failure, including partial measurements
 │   ├── rpc.rs                  Advertised RPC registrations
 │   ├── service_information.rs  Parsed service identity data
@@ -38,6 +39,9 @@ src/
 │   ├── fin/{mod,constants,packet,probe,reply}.rs  TCP FIN probes and uncertain outcomes
 │   ├── raw_tcp/{mod,constants,checksum,packet,socket}.rs  Shared raw TCP support
 │   ├── identify.rs             Passive SSH/HTTP/FTP/SMTP recognition
+│   ├── mqtt.rs                 MQTT CONNECT encoding and CONNACK validation
+│   ├── kafka.rs                Kafka ApiVersions framing and correlation validation
+│   ├── probe.rs                Shared bounded stream I/O preserving partial responses
 │   ├── http.rs                 HTTP/HTTPS HEAD probes and header parsing
 │   ├── http/{constants,evidence}.rs  Candidate/budget constants and selected response-header capture
 │   ├── nfs.rs                  NFSv3 NULL using shared RPC exchange
@@ -80,7 +84,9 @@ src/
 │   ├── service.rs              Rig/DeepSeek orchestration and error handling
 │   ├── web.rs                  Brave search tool and retained evidence
 │   └── retrieval.rs            Optional local advisory lookup
-└── utils/banner.rs             Shared banner decoding, escaping, line iteration, version tokens
+└── utils/
+    ├── banner.rs               Shared banner decoding, escaping, line iteration, version tokens
+    └── services.rs             Offline port-hint catalog; never establishes observed identity
 ```
 
 Each module directory also has a `mod.rs` declaring its children. Models hold
@@ -93,7 +99,8 @@ the scanning engine.
 | Concern | Location |
 | --- | --- |
 | Default timeout/concurrency, concurrency ceiling, target count | `src/settings.rs` |
-| HTTP/HTTPS candidates, first-byte wait, and response-header capture limits | `src/scan/http/constants.rs` |
+| HTTP/HTTPS candidates and response-header capture limits | `src/scan/http/constants.rs` |
+| Shared passive first-byte window and banner limits | `src/scan/tcp/banner.rs` |
 | Passive banner byte/chunk bounds | `src/scan/tcp/banner.rs` |
 | SSH identification-line length | `src/scan/identify.rs` |
 | UDP response buffer | `src/scan/udp.rs` |

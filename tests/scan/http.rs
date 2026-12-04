@@ -15,7 +15,7 @@ use crate::model::ScanMode;
 
 #[test]
 fn selects_the_supported_plain_http_candidate_ports() {
-    for port in [80, 8000, 8080, 8888] {
+    for port in [80, 8000, 8080, 8888, 9080] {
         assert!(is_http_candidate(port), "HTTP candidate {port} was skipped");
     }
 }
@@ -59,7 +59,7 @@ fn selects_only_the_supported_https_candidate_ports() {
 #[test]
 fn builds_head_request_for_target() {
     let client = client(Duration::from_secs(2)).unwrap();
-    for port in [80, 8000, 8080, 8888] {
+    for port in [80, 8000, 8080, 8888, 9080] {
         let target = SocketAddr::from(([127, 0, 0, 1], port));
         let request = head_request(&client, target).unwrap();
 
@@ -80,6 +80,7 @@ fn selects_head_request_scheme_and_destination_for_each_candidate() {
         (8000, "http"),
         (8080, "http"),
         (8888, "http"),
+        (9080, "http"),
         (443, "https"),
         (8443, "https"),
     ] {

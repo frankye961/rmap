@@ -1,0 +1,4 @@
+# Common deployment defaults; these are hints, not confirmed identities.
+1883 tcp mqtt
+9080 tcp http-alt
+9092 tcp kafka

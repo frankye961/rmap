@@ -8,6 +8,7 @@ use tokio::time::{Instant as Deadline, timeout_at};
 
 const READ_CHUNK_BYTES: usize = 64;
 const MAX_BANNER_BYTES: usize = 512;
+pub(super) const PASSIVE_GREETING_WAIT: Duration = Duration::from_millis(200);
 
 pub(super) async fn read_banner(
     stream: impl AsyncRead + Unpin,

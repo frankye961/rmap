@@ -182,6 +182,7 @@ async fn a_reduced_budget_still_schedules_every_port_in_a_full_scan() {
                     service_information: None,
                     rpc_mappings: None,
                     http_response: None,
+                    probe_evidence: None,
                 }
             }
         },

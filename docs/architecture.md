@@ -1,6 +1,7 @@
 # Architecture
 
-Version **0.8.1** hardens passive banner completion and HTTP response evidence.
+Version **0.8.2** adds separate port hints and MQTT/Kafka protocol identification
+to the existing passive banner and HTTP evidence pipeline.
 It combines in-memory run and target assessment capture with bounded TCP
 SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
@@ -169,7 +170,7 @@ HTTP/HTTPS candidate ports first get a passive first-byte window of up to 200 ms
 capped by the configured timeout. Once a greeting starts, all subsequent reads
 share the original full banner deadline. A recognized greeting overrides the
 port hint and skips HEAD. Otherwise, unknown bytes and diagnostics survive while
-HTTP HEAD is selected for ports 80, 8000, 8080, and 8888, or HTTPS HEAD for 443 and
+HTTP HEAD is selected for ports 80, 8000, 8080, 8888, and 9080, or HTTPS HEAD for 443 and
 8443. The measured stream closes before the separate probe connection. Its own
 request timeout remains independent of passive collection and connection timing.
 
@@ -179,8 +180,8 @@ status, scheme, and selected header bytes, capped at 32 entries and 4096 bytes o
 names plus values. Capture-limit flags distinguish clipped values or omitted
 entries. Full captured Server values feed the existing parser before display
 truncation; clipped or unsupported values leave software identity unknown.
-`http/constants.rs` owns candidate hints, greeting wait, selected header names,
-and capture caps. See [service evidence](service-identification.md#http-candidate-selection-and-evidence).
+`http/constants.rs` owns HTTP candidate hints, selected header names,
+and capture caps; the shared greeting wait lives in `tcp/banner.rs`. See [service evidence](service-identification.md#http-candidate-selection-and-evidence).
 
 `tcp::collect_http` accepts an injected stream and probe for offline tests.
 `apply_http_probe_result` preserves passive bytes, appends diagnostics, and
@@ -189,7 +190,7 @@ state or connection timing. Failure also preserves earlier identification and
 response metadata. Default certificate trust and name verification remain enabled;
 there is no TLS bypass or automatic plaintext fallback. These tests do not run
 TLS handshakes or establish live certificate-validation behavior. SYN, ACK, FIN,
-RPC, NFS, and SMB probing behavior is unchanged.
+RPC, NFS, and SMB retain their validated exchanges, now preceded by the shared passive greeting opportunity.
 
 RPC has a separate completed-response integration boundary. `is_rpc_candidate`
 selects TCP port 111 as an initial hint. `response_information` validates a fully
@@ -422,3 +423,18 @@ a reduced budget. They verify that ports throughout the range are retained and
 that the worker respects the effective concurrency, without opening sockets.
 
 SSH identification parsing follows the line format documented in [RFC 4253, section 4.2](https://www.rfc-editor.org/rfc/rfc4253#section-4.2). The current parser requires a complete CRLF-terminated line and limits identification lines to 255 bytes. Protocol version (`2.0` or compatibility identifier `1.99`) is kept distinct from an OpenSSH software version such as `10.0p2`.
+
+## Broader service coverage
+
+Offline `utils/services.rs` lookup supplies separate PORT HINT labels using a
+bundled registry/default catalog. Hints are derived presentation context, not
+measured identity or additional scan scope. Their dated source and refresh tool
+are documented in `data/README.md`. TCP/UDP distinctions are preserved.
+
+TCP connect dispatch now includes MQTT CONNECT/CONNACK on 1883, Kafka ApiVersions
+on 9092, and HTTP on 9080. All candidate protocols prefer supported passive
+greetings; active probes close the measured stream first. MQTT/Kafka reuse
+`scan/probe.rs` for bounded I/O and partial-byte retention while keeping their
+wire validators separate. `model/service_probe.rs` stores request/reply evidence,
+errors, and identification timing independently of inferred software fields.
+See [coverage and limitations](mqtt-kafka-identification.md).

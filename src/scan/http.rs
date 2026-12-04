@@ -17,7 +17,6 @@ use crate::utils::banner::{PREVIEW_BYTES, escape_bytes};
 mod constants;
 mod evidence;
 
-pub(super) use constants::PASSIVE_GREETING_WAIT;
 use constants::{HTTP_PORTS, HTTPS_PORTS};
 
 /// Decide whether an open port is a candidate for a plain HTTP probe.

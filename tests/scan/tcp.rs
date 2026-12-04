@@ -1,7 +1,7 @@
 use super::banner::{banner_result, read_banner, read_banner_with_greeting_wait};
 use super::service::{
-    apply_http_probe_result, apply_rpc_dump_result, apply_rpc_probe_result, collect_http,
-    collect_nfs, collect_rpc, collect_rpc_dump, collect_smb,
+    apply_http_probe_result, apply_rpc_dump_result, apply_rpc_probe_result, collect_binary,
+    collect_http, collect_nfs, collect_rpc, collect_rpc_dump, collect_smb,
 };
 use crate::model::{PortStatus, ScanMode, ScanResult};
 use std::io;
@@ -24,12 +24,103 @@ fn measured_open_tcp_port(port: u16) -> ScanResult {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
+    }
+}
+
+#[test]
+fn protocol_port_hints_do_not_populate_measured_service_fields() {
+    let result = measured_open_tcp_port(1883);
+    assert!(crate::utils::services::hints(result.port, result.transport).contains(&"mqtt"));
+    assert!(result.service.is_none() && result.service_information.is_none());
+}
+
+#[tokio::test]
+async fn binary_probe_success_retains_evidence_and_auth_refusal_without_changing_open_state() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    let mut result = measured_open_tcp_port(1883);
+    collect_binary(&mut result, stream, Duration::from_millis(5), || async {
+        assert!(
+            peer.write_all(b"x").await.is_err(),
+            "Measured stream must already be closed"
+        );
+        let mut evidence = crate::scan::probe::evidence("mqtt");
+        evidence.request = b"fixture CONNECT".to_vec();
+        evidence.response = vec![0x20, 2, 0, 5];
+        crate::scan::probe::finish(
+            evidence,
+            Ok(crate::mapper::service_information::map_tcp_service(
+                "mqtt",
+                None,
+                None,
+                Some("CONNACK; not authorized"),
+            )),
+            std::time::Instant::now(),
+        )
+    })
+    .await;
+    assert_eq!(result.service.as_deref(), Some("mqtt"));
+    assert!(
+        result
+            .observation
+            .as_deref()
+            .unwrap()
+            .contains("not authorized")
+    );
+    assert_eq!(result.status, PortStatus::Open);
+    assert_eq!(result.elapsed, Duration::from_millis(17));
+    assert_eq!(
+        result.probe_evidence.as_ref().unwrap().response,
+        [0x20, 2, 0, 5]
+    );
+}
+
+#[tokio::test]
+async fn binary_probe_failure_keeps_partial_bytes_diagnostics_and_unknown_identity() {
+    let (stream, mut peer) = tokio::io::duplex(64);
+    peer.write_all(b"unknown greeting\r\n").await.unwrap();
+    drop(peer);
+    let mut result = measured_open_tcp_port(9092);
+    collect_binary(&mut result, stream, Duration::from_secs(1), || async {
+        let mut evidence = crate::scan::probe::evidence("kafka");
+        evidence.request = b"fixture request".to_vec();
+        evidence.response = vec![0, 0];
+        crate::scan::probe::finish(
+            evidence,
+            Err("incomplete frame".into()),
+            std::time::Instant::now(),
+        )
+    })
+    .await;
+    assert_eq!(
+        result.banner.as_deref(),
+        Some(b"unknown greeting\r\n".as_slice())
+    );
+    let detail = result.observation.as_deref().unwrap();
+    assert!(detail.contains("peer closed connection") && detail.contains("incomplete frame"));
+    assert_eq!(result.status, PortStatus::Open);
+    assert!(result.service.is_none());
+    assert_eq!(result.probe_evidence.as_ref().unwrap().response, [0, 0]);
+}
+
+#[tokio::test]
+async fn recognized_passive_service_overrides_mqtt_and_kafka_port_hints() {
+    for port in [1883, 9092] {
+        let (stream, mut peer) = tokio::io::duplex(64);
+        peer.write_all(b"SSH-2.0-OpenSSH_10.0\r\n").await.unwrap();
+        let mut result = measured_open_tcp_port(port);
+        collect_binary(&mut result, stream, Duration::from_secs(1), || async {
+            panic!("Confirmed SSH must skip binary probes")
+        })
+        .await;
+        assert_eq!(result.service.as_deref(), Some("ssh"));
+        assert!(result.probe_evidence.is_none());
     }
 }
 
 #[test]
 fn http_identification_reaches_scan_results_without_changing_measurements() {
-    for port in [80, 8000, 8080, 8888] {
+    for port in [80, 8000, 8080, 8888, 9080] {
         for (server, product, version, comments) in [
             (
                 Some("Apache/2.4.68 (Debian)"),

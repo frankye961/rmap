@@ -4,6 +4,47 @@ use rig::http_client::Error as HttpError;
 use super::describe_ai_error;
 
 #[test]
+fn default_service_names_are_explicitly_unconfirmed_in_ai_context() {
+    let result = crate::model::ScanResult::new(
+        9092,
+        crate::model::ScanMode::Tcp,
+        crate::model::PortStatus::Open,
+        std::time::Duration::ZERO,
+    );
+    let prompt = super::build_prompt(&[result], &[]);
+    assert!(prompt.contains("service label unknown"));
+    assert!(prompt.contains("Port hints (unconfirmed; not service evidence):"));
+    assert!(prompt.contains("kafka"));
+    assert!(!prompt.contains("Banner identification:"));
+}
+
+#[test]
+fn active_probe_evidence_is_bounded_and_separate_from_identity() {
+    let mut result = crate::model::ScanResult::new(
+        9092,
+        crate::model::ScanMode::Tcp,
+        crate::model::PortStatus::Open,
+        std::time::Duration::ZERO,
+    );
+    result.probe_evidence = Some(crate::model::service_probe::ServiceProbeEvidence {
+        protocol: "kafka".into(),
+        request: vec![0; 18],
+        response: vec![0xff; 4096],
+        error: Some("partial reply".into()),
+        elapsed: std::time::Duration::from_millis(7),
+    });
+    let prompt = super::build_prompt(std::slice::from_ref(&result), &[]);
+    assert!(prompt.contains("service label unknown"));
+    assert!(
+        prompt.contains(
+            "Active kafka evidence: request 18 bytes; response 4096 bytes; elapsed 7.00 ms"
+        )
+    );
+    assert!(prompt.contains("partial reply") && prompt.contains("\\xff"));
+    assert!(prompt.len() < 2000);
+    assert_eq!(result.probe_evidence.as_ref().unwrap().response.len(), 4096);
+}
+#[test]
 fn ai_context_distinguishes_methods_even_when_state_and_detail_do_not_identify_them() {
     use crate::model::{PortStatus, ScanMode, ScanResult};
     use std::time::Duration;
@@ -95,6 +136,7 @@ fn includes_smb_dialect_without_inventing_a_software_version_in_ai_context() {
         service_information: Some(map_tcp_service("smb", None, None, Some(detail))),
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     // Construct context only; do not initialize a provider or send an AI request.
     let prompt = super::build_prompt(&[result], &[]);
@@ -143,6 +185,7 @@ fn udp_observations_keep_their_transport() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     let prompt = super::build_prompt(&[result], &[]);
     assert!(prompt.contains("53/udp"));
@@ -169,6 +212,7 @@ fn closed_and_uncertain_ports_are_still_measured_observations() {
             service_information: None,
             rpc_mappings: None,
             http_response: None,
+            probe_evidence: None,
         })
         .collect();
     let prompt = super::build_prompt(&results, &[]);
@@ -197,6 +241,7 @@ fn research_reads_banner_beyond_console_preview_and_keeps_stop_reason() {
         service_information: None,
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
     };
     for reason in ["read timed out", "banner byte limit reached (512 bytes)"] {
         result.observation = Some(reason.into());
@@ -287,6 +332,7 @@ fn includes_structured_ssh_software_and_version_in_research_context() {
         banner: Some(b"SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4\r\n".to_vec()),
         rpc_mappings: None,
         http_response: None,
+        probe_evidence: None,
         service_information: Some(map_tcp_service(
             "ssh",
             Some("OpenSSH"),
