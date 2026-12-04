@@ -1,24 +1,29 @@
 # HTTPS identification and learning notes
 
-rmap automatically selects HTTPS probes on confirmed-open TCP ports 443 and 8443.
+rmap selects HTTPS probes on confirmed-open TCP ports 443 and 8443 when the
+initial passive greeting does not identify a service.
 HTTP candidates remain 80, 8000, 8080, and 8888. These are probe-selection hints;
 the port number alone does not establish which service is running.
 
 ## How the code fits together
 
 1. `tcp::scan_port` establishes a TCP connection and records the open state and
-   connection duration. It selects an active probe for HTTP or HTTPS candidates.
+   connection duration. HTTP/HTTPS candidates first get up to 200 ms for a
+   greeting to start, capped by the configured timeout; once started, reads keep
+   the original full banner deadline. Recognized greetings override port hints.
 2. `http::probe_request` chooses `head_request` or `https_head_request`. Building
    a request does not perform a network operation. Both return
    `Result<Request, reqwest::Error>`; `?` propagates a construction failure.
 3. `http::probe` records whether the URL scheme is `https` before passing
    ownership of the request into `client.execute(request).await`. The existing
    timeout bounds the request, including TLS work. Redirects and proxies are off.
-4. Only after execution succeeds does `response_information` parse the original
-   `Server` header. It uses the existing product/version/comment parser and sets
-   the service to `https` for the HTTPS request. Transport remains TCP.
+4. Only after execution succeeds does `response_result` capture bounded decoded
+   response metadata and call `response_information`. A complete captured Server
+   value supplies product/version/comment parsing; clipped values leave software
+   unknown. HTTPS follows the request scheme. Transport remains TCP.
 5. `tcp::apply_http_probe_result` uses the existing service mapper to store the
-   fields in `ScanResult`. The console retains its escaped `Server:` preview.
+   fields in `ScanResult`, separately retaining `http_response` metadata and any
+   earlier passive bytes. The console retains its escaped `Server:` preview.
    Missing or unusable headers leave software fields unknown while keeping the
    established HTTP or HTTPS protocol label.
 6. Request errors produce a probe-failure observation. They preserve the open

@@ -4,17 +4,21 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use reqwest::{
-    Client, Request,
-    header::{HeaderValue, SERVER},
+    Client, Request, StatusCode, Version,
+    header::{HeaderMap, HeaderValue, SERVER},
     redirect::Policy,
 };
 
 use super::identify;
+use crate::model::http::HttpProbeResult;
 use crate::model::service_information::ServiceInformation;
 use crate::utils::banner::{PREVIEW_BYTES, escape_bytes};
 
-const HTTP_PORTS: &[u16] = &[80, 8000, 8080, 8888];
-const HTTPS_PORTS: &[u16] = &[443, 8443];
+mod constants;
+mod evidence;
+
+pub(super) use constants::PASSIVE_GREETING_WAIT;
+use constants::{HTTP_PORTS, HTTPS_PORTS};
 
 /// Decide whether an open port is a candidate for a plain HTTP probe.
 ///
@@ -76,15 +80,42 @@ pub(super) fn response_information(
 pub async fn probe(
     target: SocketAddr,
     timeout: Duration,
-) -> Result<(ServiceInformation, Option<String>), reqwest::Error> {
+) -> Result<HttpProbeResult, reqwest::Error> {
     let client = client(timeout)?;
     let request = probe_request(&client, target)?;
     let is_https = request.url().scheme() == "https";
     let response = client.execute(request).await?;
-    Ok(response_information(
-        response.headers().get(SERVER),
+    Ok(response_result(
+        response.version(),
+        response.status(),
+        response.headers(),
         is_https,
     ))
+}
+
+/// Keep bounded response evidence even when its Server header cannot be interpreted.
+pub(super) fn response_result(
+    version: Version,
+    status: StatusCode,
+    headers: &HeaderMap,
+    is_https: bool,
+) -> HttpProbeResult {
+    let response = evidence::capture_response(version, status, headers, is_https);
+    let server = headers.get(SERVER);
+    let server_complete = response
+        .headers
+        .iter()
+        .any(|header| header.name == SERVER.as_str() && !header.truncated);
+    let (information, mut observation) =
+        response_information(server.filter(|_| server_complete), is_https);
+    if !server_complete {
+        observation = server_observation(server);
+    }
+    HttpProbeResult {
+        information,
+        observation,
+        response,
+    }
 }
 
 #[cfg(test)]

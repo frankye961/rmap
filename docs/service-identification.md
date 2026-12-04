@@ -1,9 +1,43 @@
 # Service identification
 
+## HTTP candidate selection and evidence
+
+HTTP/HTTPS candidate ports first receive a passive greeting opportunity on the
+measured TCP connection. The first byte must arrive within the smaller of 200 ms
+and `--timeout-ms`. Once bytes arrive, banner collection can continue until the
+original `--timeout-ms` deadline, without resetting it on each read. A recognized
+SSH, FTP, SMTP, or HTTP greeting takes precedence over the port hint and skips
+the active HEAD request. Silence before the first-byte deadline permits the
+normal active request without adding an expected-silence diagnostic to the row.
+
+Unknown greeting bytes and available read diagnostics remain stored if the
+active HTTP request is attempted. The initial stream closes before the separate
+HTTP connection, retaining the existing descriptor budget. The HEAD request has
+its own `--timeout-ms` budget. RPC, NFS, and SMB candidate behavior is unchanged.
+
+A completed HEAD response adds `ScanResult.http_response`: request scheme,
+negotiated HTTP version, status code, and selected header values. Selected names
+are `Server`, `Content-Type`, `Allow`, `Via`, `X-Powered-By`, and
+`WWW-Authenticate`. Repeated values are retained, subject to at most 32 entries
+and 4096 total bytes across recorded names and values. Values remain bytes,
+including text that product/version parsing cannot interpret. Shortened values
+and omitted entries have explicit capture-limit markers. A clipped `Server`
+value does not supply parsed software fields.
+
+This is client-decoded metadata, not an original HTTP wire recording: header
+names are normalized and selected in a fixed order; bodies and other headers,
+including cookies, credential headers, and redirect locations, are not retained
+here. It is separate from passive banners, parsed service information, and the
+64-byte console preview. Optional AI context receives a separate escaped preview
+limited to 512 characters. Evidence remains untrusted and memory-only; no active
+AI tool is added by these changes. Offline fixtures cover the flow; live
+interoperability and latency have not been measured by the assistant.
+
 ## HTTPS identification
 
-TCP connect scans now also select HTTPS probes for confirmed-open ports 443 and
-8443. A successful HTTP response over TLS supplies the `https` service label;
+TCP connect scans select HTTPS probes for confirmed-open ports 443 and
+8443 when the passive greeting has not identified another service.
+A successful HTTP response over TLS supplies the `https` service label;
 the transport remains TCP. Product, version, and comments use the existing
 `Server` header parser. Missing headers still allow protocol identification.
 

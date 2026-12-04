@@ -53,6 +53,7 @@ fn result(target: SocketAddr) -> ScanResult {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     }
 }
 

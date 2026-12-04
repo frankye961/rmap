@@ -75,6 +75,11 @@ fn is_http_component(_value: &str) -> bool {
             .any(|c| c.is_whitespace() || matches!(c, '/' | '(' | ')'))
 }
 
+/// Whether the existing parsers recognize a complete service identification line.
+pub(super) fn has_service_identification(banner: &[u8]) -> bool {
+    identify_service(banner).is_some()
+}
+
 fn identify_service(banner: &[u8]) -> Option<ServiceInformation> {
     identify_ssh(banner)
         .or_else(|| identify_http(banner))
@@ -124,8 +129,28 @@ fn identify_ssh(banner: &[u8]) -> Option<ServiceInformation> {
 
 fn identify_http(banner: &[u8]) -> Option<ServiceInformation> {
     complete_lines(banner)
-        .any(|line| line.starts_with(b"HTTP/"))
+        .any(is_http_status_line)
         .then(|| identify_http_server(None))
+}
+
+/// Recognize supported HTTP/1.x status lines using RFC 9112 section 4 syntax.
+fn is_http_status_line(line: &[u8]) -> bool {
+    let Some(status) = line
+        .strip_prefix(b"HTTP/1.0 ")
+        .or_else(|| line.strip_prefix(b"HTTP/1.1 "))
+    else {
+        return false;
+    };
+    let Some((code, suffix)) = status.split_first_chunk::<3>() else {
+        return false;
+    };
+    matches!(code[0], b'1'..=b'5')
+        && code.iter().all(u8::is_ascii_digit)
+        && suffix.strip_prefix(b" ").is_some_and(|reason| {
+            reason
+                .iter()
+                .all(|&byte| matches!(byte, b'\t' | b' '..=b'~' | 0x80..=0xff))
+        })
 }
 
 fn identify_ftp(banner: &[u8]) -> Option<ServiceInformation> {

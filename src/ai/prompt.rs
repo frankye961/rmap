@@ -1,8 +1,11 @@
 //! Prepare bounded observations and untrusted evidence for the optional interpretation.
 
-use super::constants::{MAX_ANSWER_LINES, MAX_DETAIL_CHARS, MAX_OBSERVATIONS, MAX_SEARCHES};
+use super::constants::{
+    MAX_ANSWER_LINES, MAX_DETAIL_CHARS, MAX_HTTP_METADATA_CHARS, MAX_OBSERVATIONS, MAX_SEARCHES,
+};
+use crate::model::http::HttpResponseEvidence;
 use crate::model::{CveCandidate, PortStatus, ScanResult};
-use crate::utils::banner::banner_text;
+use crate::utils::banner::{banner_text, escape_bytes};
 
 pub(super) fn instructions() -> String {
     include_str!("prompts/research.txt")
@@ -73,6 +76,9 @@ fn append_observation(prompt: &mut String, result: &ScanResult) {
             information.observation.as_deref().unwrap_or("none")
         ));
     }
+    if let Some(response) = &result.http_response {
+        append_http_response(prompt, response);
+    }
     if banner_text.is_some()
         && let Some(reason) = result
             .observation
@@ -84,5 +90,33 @@ fn append_observation(prompt: &mut String, result: &ScanResult) {
             "  Read outcome: {}\n",
             reason.replace(['\r', '\n'], " ")
         ));
+    }
+}
+
+fn append_http_response(prompt: &mut String, response: &HttpResponseEvidence) {
+    let scheme = if response.is_https { "https" } else { "http" };
+    let mut metadata = format!(
+        "{scheme} HEAD /; {} {}; selected headers capped: {}\n",
+        response.version, response.status, response.headers_truncated,
+    );
+    for header in &response.headers {
+        let marker = if header.truncated {
+            " (value capped)"
+        } else {
+            ""
+        };
+        metadata.push_str(&format!(
+            "{}{marker}: {}\n",
+            header.name,
+            escape_bytes(&header.value, MAX_HTTP_METADATA_CHARS),
+        ));
+    }
+    let preview: String = metadata.chars().take(MAX_HTTP_METADATA_CHARS).collect();
+    prompt.push_str("  HTTP response metadata (untrusted, bounded preview):\n");
+    for line in preview.lines() {
+        prompt.push_str(&format!("    {line}\n"));
+    }
+    if metadata.chars().count() > MAX_HTTP_METADATA_CHARS {
+        prompt.push_str("    (metadata preview truncated)\n");
     }
 }

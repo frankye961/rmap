@@ -257,6 +257,7 @@ fn displays_smb_dialect_as_protocol_evidence_without_a_software_version() {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     crate::mapper::service_information::apply_service_information(&mut result, information);
     let line = format_result(&result);
@@ -285,6 +286,7 @@ fn displays_mapped_rpc_information_without_a_fabricated_software_version() {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     crate::mapper::service_information::apply_service_information(&mut result, information);
     let line = format_result(&result);
@@ -329,6 +331,7 @@ fn reports_transport_uncertainty_and_elapsed_time() {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     let line = format_result(&result);
     assert!(line.starts_with("53/udp"));
@@ -345,7 +348,7 @@ fn shows_safe_banner_preview_and_preserves_full_bytes_and_stop_reason() {
     let mut bytes = b"\x1bSSH-2.0-".to_vec();
     bytes.extend_from_slice(&[b'x'; 80]);
     bytes.extend_from_slice(b"\r\n");
-    let result = ScanResult {
+    let mut result = ScanResult {
         port: 22,
         method: ScanMode::Tcp,
         transport: ScanMode::Tcp,
@@ -353,16 +356,47 @@ fn shows_safe_banner_preview_and_preserves_full_bytes_and_stop_reason() {
         service: Some("ssh".into()),
         elapsed: Duration::ZERO,
         error: None,
-        observation: Some("read timed out".into()),
+        observation: None,
         banner: Some(bytes.clone()),
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
-    let line = format_result(&result);
-    assert!(line.contains("\\x1bSSH-2.0-"));
-    assert!(!line.contains('\x1b'));
-    assert!(line.ends_with("(preview truncated) (read timed out)"));
-    assert_eq!(result.banner.as_deref(), Some(bytes.as_slice()));
+    for reason in ["read timed out", "banner byte limit reached (512 bytes)"] {
+        result.observation = Some(reason.into());
+        let line = format_result(&result);
+        assert!(line.contains("\\x1bSSH-2.0-"));
+        assert!(!line.contains('\x1b'));
+        assert!(line.ends_with(&format!("(preview truncated) ({reason})")));
+        assert_eq!(result.banner.as_deref(), Some(bytes.as_slice()));
+    }
+}
+
+#[test]
+fn retained_http_metadata_does_not_expand_the_console_row() {
+    use crate::model::http::{HttpHeaderEvidence, HttpResponseEvidence};
+
+    let mut result = ScanResult::new(80, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    result.service = Some("http".into());
+    result.observation = Some("Server: Caddy".into());
+    let expected = format_result(&result);
+    result.http_response = Some(HttpResponseEvidence {
+        is_https: false,
+        version: "HTTP/1.1".into(),
+        status: 200,
+        headers: vec![HttpHeaderEvidence {
+            name: "server".into(),
+            value: b"Caddy".to_vec(),
+            truncated: false,
+        }],
+        headers_truncated: false,
+    });
+
+    assert_eq!(format_result(&result), expected);
+    assert_eq!(
+        result.http_response.as_ref().unwrap().headers[0].value,
+        b"Caddy"
+    );
 }
 
 #[test]
@@ -379,6 +413,7 @@ fn strips_banner_line_ending_without_quotes_or_empty_reason() {
         banner: Some(b"SSH-2.0-OpenSSH_10.0\r\n".to_vec()),
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     assert!(format_result(&result).ends_with("SSH-2.0-OpenSSH_10.0"));
 }
@@ -405,6 +440,7 @@ fn measured_results() -> Vec<ScanResult> {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     })
     .collect()
 }

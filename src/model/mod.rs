@@ -2,6 +2,7 @@
 
 mod ai;
 pub mod assessment;
+pub mod http;
 pub mod rpc;
 mod scan_outcome;
 pub mod service_information;
@@ -52,6 +53,8 @@ pub struct ScanResult {
     pub observation: Option<String>,
     pub banner: Option<Vec<u8>>,
     pub service_information: Option<ServiceInformation>,
+    /// Bounded active HTTP metadata, independent of passive banner bytes and parsed identity.
+    pub http_response: Option<http::HttpResponseEvidence>,
     /// Advertised registrations, separate from measured port states.
     /// None means no successful enumeration; Some(empty) means an empty DUMP result.
     pub rpc_mappings: Option<Vec<RpcMapping>>,
@@ -72,6 +75,7 @@ impl ScanResult {
             observation: None,
             banner: None,
             service_information: None,
+            http_response: None,
             rpc_mappings: None,
             method,
         }

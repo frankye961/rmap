@@ -1,11 +1,15 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use reqwest::{Method, header::HeaderValue};
+use reqwest::{
+    Method, StatusCode, Version,
+    header::{HeaderMap, HeaderValue, SERVER},
+};
 
+use super::constants::{MAX_HEADER_BYTES, MAX_HEADERS};
 use super::{
     client, head_request, is_http_candidate, is_https_candidate, probe_request,
-    response_information, server_observation,
+    response_information, response_result, server_observation,
 };
 use crate::model::ScanMode;
 
@@ -180,5 +184,137 @@ fn https_label_follows_the_selected_request_without_a_network_call() {
         assert_eq!(information.service.as_deref(), Some(service));
         assert_eq!(information.product.as_deref(), Some("Caddy"));
         assert!(information.version.is_none());
+    }
+}
+
+#[test]
+fn http_evidence_keeps_full_selected_headers_separately_from_the_display_preview() {
+    let server = format!("Apache/2.4.68 ({})", "x".repeat(100));
+    let mut headers = HeaderMap::new();
+    headers.insert(SERVER, HeaderValue::from_str(&server).unwrap());
+    headers.insert("content-type", HeaderValue::from_static("text/html"));
+    headers.insert(
+        "set-cookie",
+        HeaderValue::from_static("fixture-session=private"),
+    );
+    headers.insert(
+        "authorization",
+        HeaderValue::from_static("fixture-credential"),
+    );
+    headers.insert(
+        "location",
+        HeaderValue::from_static("/redirect?token=fixture-private"),
+    );
+    let probe = response_result(Version::HTTP_11, StatusCode::NOT_FOUND, &headers, true);
+
+    assert!(probe.response.is_https);
+    assert_eq!(probe.response.version, "HTTP/1.1");
+    assert_eq!(probe.response.status, 404);
+    assert!(!probe.response.headers_truncated);
+    assert_eq!(probe.response.headers.len(), 2);
+    let retained = &probe.response.headers[0];
+    assert_eq!(retained.name, "server");
+    assert_eq!(retained.value, server.as_bytes());
+    assert!(!retained.truncated);
+    assert_eq!(
+        probe.observation,
+        Some(format!("Server: {}", &server[..64]))
+    );
+    assert_eq!(probe.information.product.as_deref(), Some("Apache"));
+}
+
+#[test]
+fn malformed_or_undecodable_server_headers_remain_available_as_evidence() {
+    for server in [b"Apache/2.4.68/extra".as_slice(), b"Apache/\xff"] {
+        let mut headers = HeaderMap::new();
+        headers.insert(SERVER, HeaderValue::from_bytes(server).unwrap());
+        let probe = response_result(Version::HTTP_11, StatusCode::OK, &headers, false);
+
+        assert_eq!(probe.response.headers[0].value, server);
+        assert!(!probe.response.headers_truncated);
+        assert_eq!(probe.information.service.as_deref(), Some("http"));
+        assert!(probe.information.product.is_none());
+        assert!(probe.information.version.is_none());
+    }
+}
+
+#[test]
+fn oversized_server_headers_are_capped_without_parsing_a_partial_identity() {
+    let server = format!("Apache/2.4.68 ({})", "x".repeat(MAX_HEADER_BYTES));
+    let mut headers = HeaderMap::new();
+    headers.insert(SERVER, HeaderValue::from_str(&server).unwrap());
+    let probe = response_result(Version::HTTP_11, StatusCode::OK, &headers, false);
+
+    assert!(probe.response.headers_truncated);
+    assert_eq!(probe.response.headers.len(), 1);
+    let header = &probe.response.headers[0];
+    assert!(header.truncated);
+    assert_eq!(header.name.len() + header.value.len(), MAX_HEADER_BYTES);
+    assert_eq!(
+        header.value,
+        server.as_bytes()[..MAX_HEADER_BYTES - header.name.len()]
+    );
+    assert!(probe.information.product.is_none());
+    assert!(probe.information.version.is_none());
+    assert_eq!(probe.information.service.as_deref(), Some("http"));
+}
+
+#[test]
+fn exact_header_byte_budget_is_complete_until_another_selected_header_is_omitted() {
+    let server = "x".repeat(MAX_HEADER_BYTES - SERVER.as_str().len());
+    let mut headers = HeaderMap::new();
+    headers.insert(SERVER, HeaderValue::from_str(&server).unwrap());
+    let probe = response_result(Version::HTTP_10, StatusCode::OK, &headers, false);
+    assert!(!probe.response.headers_truncated);
+    assert!(!probe.response.headers[0].truncated);
+    assert_eq!(probe.information.product.as_deref(), Some(server.as_str()));
+
+    headers.insert("content-type", HeaderValue::from_static("text/plain"));
+    let probe = response_result(Version::HTTP_10, StatusCode::OK, &headers, false);
+    assert!(probe.response.headers_truncated);
+    assert_eq!(probe.response.headers.len(), 1);
+    assert!(!probe.response.headers[0].truncated);
+    assert_eq!(probe.information.product.as_deref(), Some(server.as_str()));
+}
+
+#[test]
+fn repeated_headers_have_an_independent_entry_limit() {
+    let mut headers = HeaderMap::new();
+    for _ in 0..MAX_HEADERS {
+        headers.append(SERVER, HeaderValue::from_static("Caddy"));
+    }
+    let probe = response_result(Version::HTTP_11, StatusCode::OK, &headers, false);
+    assert_eq!(probe.response.headers.len(), MAX_HEADERS);
+    assert!(!probe.response.headers_truncated);
+
+    headers.append(SERVER, HeaderValue::from_static("Caddy"));
+    let probe = response_result(Version::HTTP_11, StatusCode::OK, &headers, false);
+    assert_eq!(probe.response.headers.len(), MAX_HEADERS);
+    assert!(probe.response.headers_truncated);
+    assert!(
+        probe
+            .response
+            .headers
+            .iter()
+            .all(|header| !header.truncated)
+    );
+}
+
+#[test]
+fn empty_response_headers_preserve_status_and_protocol_without_inventing_software() {
+    for (is_https, service) in [(false, "http"), (true, "https")] {
+        let probe = response_result(
+            Version::HTTP_11,
+            StatusCode::METHOD_NOT_ALLOWED,
+            &HeaderMap::new(),
+            is_https,
+        );
+        assert_eq!(probe.response.status, 405);
+        assert_eq!(probe.response.is_https, is_https);
+        assert!(probe.response.headers.is_empty());
+        assert!(!probe.response.headers_truncated);
+        assert_eq!(probe.information.service.as_deref(), Some(service));
+        assert!(probe.information.product.is_none());
+        assert!(probe.observation.is_none());
     }
 }

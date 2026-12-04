@@ -1,14 +1,16 @@
 //! Select bounded identification exchanges and apply evidence without changing measurements.
 
-use super::banner::read_banner;
+use super::banner::{read_banner, read_banner_with_greeting_wait};
 use crate::mapper::service_information::apply_service_information;
+use crate::model::http::HttpProbeResult;
 use crate::model::rpc::RpcMapping;
 use crate::model::service_information::ServiceInformation;
 use crate::model::{PortStatus, ScanMode, ScanResult};
-use crate::scan::{http, nfs, rpc, smb};
+use crate::scan::{http, identify, nfs, rpc, smb};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::time::Duration;
+use tokio::io::AsyncRead;
 use tokio::net::TcpStream;
 use tokio::time::Instant as Deadline;
 
@@ -20,8 +22,7 @@ pub(super) async fn collect_service(
     timeout: Duration,
 ) {
     if http::is_http_candidate(target.port()) || http::is_https_candidate(target.port()) {
-        drop(stream);
-        apply_http_probe_result(result, http::probe(target, timeout).await);
+        collect_http(result, stream, timeout, || http::probe(target, timeout)).await;
     } else if rpc::is_rpc_candidate(target.port()) {
         // Close the measured connection before opening a probe connection.
         // Descriptor budgeting allows only one live TCP connection per task.
@@ -53,16 +54,54 @@ pub(super) async fn collect_service(
     }
 }
 
+/// Prefer a recognized greeting over a port hint, retaining unknown bytes before active probing.
+pub(super) async fn collect_http<F, Fut>(
+    result: &mut ScanResult,
+    stream: impl AsyncRead + Unpin,
+    timeout: Duration,
+    probe: F,
+) where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<HttpProbeResult, reqwest::Error>>,
+{
+    if result.method != ScanMode::Tcp
+        || result.transport != ScanMode::Tcp
+        || result.status != PortStatus::Open
+        || !(http::is_http_candidate(result.port) || http::is_https_candidate(result.port))
+        || result.service.is_some()
+    {
+        return;
+    }
+    let (observation, banner) =
+        read_banner_with_greeting_wait(stream, timeout, http::PASSIVE_GREETING_WAIT).await;
+    if banner.as_ref().is_some_and(|bytes| !bytes.is_empty()) {
+        result.banner = banner;
+        if !observation.is_empty() {
+            append_observation(result, &observation);
+        }
+        identify::collect_banner(result);
+    } else if observation != "read timed out" && !observation.is_empty() {
+        append_observation(result, &observation);
+    }
+    if result.service.is_none() {
+        // The measured stream has been dropped before opening the HTTP probe connection.
+        apply_http_probe_result(result, probe().await);
+    }
+}
+
 pub(super) fn apply_http_probe_result(
     result: &mut ScanResult,
-    response: Result<(ServiceInformation, Option<String>), reqwest::Error>,
+    response: Result<HttpProbeResult, reqwest::Error>,
 ) {
     match response {
-        Ok((information, observation)) => {
-            apply_service_information(result, information);
-            result.observation = observation;
+        Ok(probe) => {
+            apply_service_information(result, probe.information);
+            result.http_response = Some(probe.response);
+            if let Some(observation) = probe.observation {
+                append_observation(result, &observation);
+            }
         }
-        Err(error) => result.observation = Some(format!("HTTP probe failed: {error}")),
+        Err(error) => append_observation(result, &format!("HTTP probe failed: {error}")),
     }
 }
 

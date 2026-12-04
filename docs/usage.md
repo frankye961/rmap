@@ -60,7 +60,7 @@ rmap --help
 Cargo's installation directory, usually `~/.cargo/bin`, must be on `PATH`. Reinstall after source changes when invoking the installed `rmap`; building the project alone does not update that executable.
 
 After installation, `rmap --help` prints the startup banner with version
-`v0.8.0` without starting a scan. The same check can be made directly with
+`v0.8.1` without starting a scan. The same check can be made directly with
 `./target/release/rmap --help`.
 
 ## CLI options

@@ -94,6 +94,7 @@ fn includes_smb_dialect_without_inventing_a_software_version_in_ai_context() {
         banner: None,
         service_information: Some(map_tcp_service("smb", None, None, Some(detail))),
         rpc_mappings: None,
+        http_response: None,
     };
     // Construct context only; do not initialize a provider or send an AI request.
     let prompt = super::build_prompt(&[result], &[]);
@@ -141,6 +142,7 @@ fn udp_observations_keep_their_transport() {
         banner: None,
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
     let prompt = super::build_prompt(&[result], &[]);
     assert!(prompt.contains("53/udp"));
@@ -166,6 +168,7 @@ fn closed_and_uncertain_ports_are_still_measured_observations() {
             banner: None,
             service_information: None,
             rpc_mappings: None,
+            http_response: None,
         })
         .collect();
     let prompt = super::build_prompt(&results, &[]);
@@ -181,7 +184,7 @@ fn research_reads_banner_beyond_console_preview_and_keeps_stop_reason() {
 
     let mut bytes = vec![b' '; 70];
     bytes.extend_from_slice(b"220 (vsFTPd 3.0.5)");
-    let result = ScanResult {
+    let mut result = ScanResult {
         port: 21,
         method: ScanMode::Tcp,
         transport: ScanMode::Tcp,
@@ -189,15 +192,81 @@ fn research_reads_banner_beyond_console_preview_and_keeps_stop_reason() {
         service: None,
         elapsed: Duration::ZERO,
         error: None,
-        observation: Some("read timed out".into()),
+        observation: None,
         banner: Some(bytes),
         service_information: None,
         rpc_mappings: None,
+        http_response: None,
     };
-    let prompt = super::build_prompt(&[result], &[]);
-    assert!(prompt.contains("vsFTPd 3.0.5"));
-    assert!(prompt.contains("Read outcome: read timed out"));
-    assert!(!prompt.contains("preview truncated"));
+    for reason in ["read timed out", "banner byte limit reached (512 bytes)"] {
+        result.observation = Some(reason.into());
+        let prompt = super::build_prompt(std::slice::from_ref(&result), &[]);
+        assert!(prompt.contains("vsFTPd 3.0.5"));
+        assert!(prompt.contains(&format!("Read outcome: {reason}")));
+        assert!(!prompt.contains("preview truncated"));
+    }
+}
+
+#[test]
+fn http_metadata_keeps_unparsed_header_evidence_beyond_the_console_preview() {
+    use crate::model::http::{HttpHeaderEvidence, HttpResponseEvidence};
+    use crate::model::{PortStatus, ScanMode, ScanResult};
+    use std::time::Duration;
+
+    let mut server = vec![b'x'; 80];
+    server.extend_from_slice(b" opaque-product-marker\xff");
+    let mut result = ScanResult::new(8443, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    result.http_response = Some(HttpResponseEvidence {
+        is_https: true,
+        version: "HTTP/1.1".into(),
+        status: 403,
+        headers: vec![HttpHeaderEvidence {
+            name: "server".into(),
+            value: server.clone(),
+            truncated: false,
+        }],
+        headers_truncated: false,
+    });
+    let prompt = super::build_prompt(std::slice::from_ref(&result), &[]);
+    assert!(prompt.contains("https HEAD /; HTTP/1.1 403"));
+    assert!(prompt.contains("opaque-product-marker\\xff"));
+    assert!(prompt.contains("selected headers capped: false"));
+    assert_eq!(
+        result.http_response.as_ref().unwrap().headers[0].value,
+        server
+    );
+    assert!(result.service_information.is_none());
+}
+
+#[test]
+fn http_metadata_prompt_preview_is_bounded_and_discloses_capture_limits() {
+    use crate::model::http::{HttpHeaderEvidence, HttpResponseEvidence};
+    use crate::model::{PortStatus, ScanMode, ScanResult};
+    use std::time::Duration;
+
+    let mut value = vec![b'x'; 1024];
+    value.extend_from_slice(b"not-in-the-preview");
+    let mut result = ScanResult::new(80, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    result.http_response = Some(HttpResponseEvidence {
+        is_https: false,
+        version: "HTTP/1.1".into(),
+        status: 200,
+        headers: vec![HttpHeaderEvidence {
+            name: "server".into(),
+            value: value.clone(),
+            truncated: true,
+        }],
+        headers_truncated: true,
+    });
+    let prompt = super::build_prompt(std::slice::from_ref(&result), &[]);
+    assert!(prompt.contains("selected headers capped: true"));
+    assert!(prompt.contains("server (value capped):"));
+    assert!(prompt.contains("(metadata preview truncated)"));
+    assert!(!prompt.contains("not-in-the-preview"));
+    assert_eq!(
+        result.http_response.as_ref().unwrap().headers[0].value,
+        value
+    );
 }
 
 #[test]
@@ -217,6 +286,7 @@ fn includes_structured_ssh_software_and_version_in_research_context() {
         observation: Some("peer closed connection".into()),
         banner: Some(b"SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4\r\n".to_vec()),
         rpc_mappings: None,
+        http_response: None,
         service_information: Some(map_tcp_service(
             "ssh",
             Some("OpenSSH"),
