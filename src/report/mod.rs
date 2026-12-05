@@ -1,6 +1,7 @@
-//! Console reports and progress, kept separate from measured data and AI interpretation.
+//! Console and Markdown reports, kept separate from measured data and AI interpretation.
 
 mod ai;
+pub mod assessment;
 mod branding;
 mod constants;
 mod measured;
