@@ -1,0 +1,4 @@
+interface:
+  display_name: "rmap: review and open PR"
+  short_description: "Review, validate, commit, push, and open an rmap PR"
+  default_prompt: "Use $rmap-review-pr for the current authorized rmap task."

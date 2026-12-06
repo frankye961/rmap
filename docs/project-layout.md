@@ -76,7 +76,8 @@ src/
 │   ├── branding.rs             Startup banner and Cargo version
 │   ├── constants.rs            Layout widths and display/progress bounds
 │   ├── measured.rs             Port rows, uncertainty notes, RPC tables
-│   ├── assessment.rs           Markdown metadata, settings, summary, and all port rows
+│   ├── assessment.rs           Markdown metadata, full counts, and confirmed-open rows
+│   ├── assessment_ai.rs        Separate AI interpretation, sources, and availability state
 │   ├── ai.rs                   Separate interpretation and source display
 │   └── progress.rs             Throttled stderr progress
 ├── ai/

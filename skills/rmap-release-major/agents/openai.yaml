@@ -1,0 +1,4 @@
+interface:
+  display_name: "rmap: merge and major release"
+  short_description: "Merge a reviewed rmap PR and publish a major release"
+  default_prompt: "Use $rmap-release-major for the current authorized rmap task."

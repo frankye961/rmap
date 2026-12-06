@@ -1,4 +1,5 @@
 /target/
+/reports/
 /.git-local/
 .env
 .env.*

@@ -190,8 +190,9 @@ fn cli_saves_first_target_before_the_next_scan_and_skips_failed_or_unattempted_t
     let markdown = fs::read_to_string(first_path).unwrap();
     assert!(markdown.contains(&record.run_id));
     assert!(markdown.contains(env!("CARGO_PKG_VERSION")));
-    assert!(markdown.contains("| 22 | TCP | closed |"));
-    assert!(markdown.contains("| 24 | TCP | undetermined |"));
+    assert!(!markdown.contains("| 22 | TCP | closed |"));
+    assert!(!markdown.contains("| 24 | TCP | undetermined |"));
+    assert!(markdown.contains("| 23 | TCP | open | Not identified |"));
     assert!(markdown.contains("**Ports tested:** 3"));
     assert!(markdown.contains("**Ports observed open:** 1"));
     assert!(markdown.contains("**Effective concurrency:** 2"));
@@ -266,4 +267,110 @@ fn cli_rejects_missing_report_directory_before_starting_any_scan() {
     assert!(error.contains("must be an existing directory"));
     assert!(error.contains(&missing.display().to_string()));
     assert!(!missing.exists());
+}
+
+#[test]
+fn completed_ai_interpretation_is_appended_once_after_the_measured_report_is_saved() {
+    let directory = TestDirectory::new();
+    let path = save_target_report(
+        &directory.0,
+        "fixture",
+        Ipv4Addr::LOCALHOST,
+        "# Measured results\n",
+    )
+    .unwrap();
+    let mut calls = 0;
+    crate::finish_target_report(Some(&path), true, || {
+        calls += 1;
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Measured results\n");
+        Ok(crate::model::AiAnalysis {
+            interpretation: "Fixture defensive assessment".into(),
+            candidates: vec![],
+            web_sources: vec![],
+            research_notes: vec!["Fixture research limitation".into()],
+        })
+    })
+    .unwrap();
+
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.starts_with("# Measured results\n"));
+    assert!(markdown.contains("Fixture defensive assessment"));
+    assert!(markdown.contains("Fixture research limitation"));
+    assert_eq!(markdown.matches("## AI interpretation").count(), 1);
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn failed_ai_analysis_keeps_measurements_and_records_its_unavailability() {
+    let directory = TestDirectory::new();
+    let path = save_target_report(
+        &directory.0,
+        "fixture",
+        Ipv4Addr::LOCALHOST,
+        "# Measured results\n",
+    )
+    .unwrap();
+    crate::finish_target_report(Some(&path), true, || Err("fixture provider timeout".into()))
+        .unwrap();
+
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.starts_with("# Measured results\n"));
+    assert!(markdown.contains("requested but unavailable"));
+    assert!(markdown.contains("fixture provider timeout"));
+}
+
+#[test]
+fn disabled_ai_does_not_invoke_the_provider_and_is_explicit_in_the_report() {
+    let directory = TestDirectory::new();
+    let path = save_target_report(
+        &directory.0,
+        "fixture",
+        Ipv4Addr::LOCALHOST,
+        "# Measured results\n",
+    )
+    .unwrap();
+    crate::finish_target_report(Some(&path), false, || panic!("AI must remain opt-in")).unwrap();
+
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.contains("AI interpretation was not requested"));
+}
+
+#[test]
+fn appending_never_creates_a_missing_report() {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("missing.md");
+
+    let error = super::append_report_section(&path, "AI section").unwrap_err();
+
+    assert!(error.contains(&path.display().to_string()));
+    assert!(!path.exists());
+}
+
+#[test]
+fn unavailable_ai_configuration_does_not_stop_later_targets_or_discard_their_reports() {
+    use crate::assessment::{capture_targets, start_assessment};
+
+    let directory = TestDirectory::new();
+    let mut config = report_config(&directory.0);
+    config.use_ai = true;
+    let mut record = start_assessment(&config).unwrap();
+    capture_targets(
+        &mut record,
+        |_, settings| fixture_outcome(settings),
+        |record, target| crate::present_target(&config, record, target, None),
+    )
+    .unwrap();
+
+    assert!(record.finished_at.is_some());
+    assert_eq!(record.targets.len(), 3);
+    for target in &record.targets {
+        let path = directory
+            .0
+            .join(format!("{}_{}.md", record.run_id, target.target));
+        let markdown = fs::read_to_string(path).unwrap();
+        assert!(markdown.contains("| 23 | TCP | open | Not identified |"));
+        assert!(markdown.contains("requested but unavailable"));
+        assert!(target.error.is_none());
+        assert_eq!(target.results.len(), 3);
+    }
 }

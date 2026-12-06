@@ -1,6 +1,6 @@
 # rmap
 
-Current version: **1.0.0**.
+Current version: **1.1.0**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -40,14 +40,15 @@ implemented; policy evaluation, machine-readable export, and comparison remain p
 | Port hints | Separate offline TCP/UDP registered/default associations, explicitly unconfirmed |
 | Evidence | Measured states, timings, raw passive banners, bounded HTTP metadata and MQTT/Kafka request/reply evidence, diagnostics, structured service information |
 | Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
-| Markdown reports | Opt-in report per completed target, with scan settings, counts, and all observed port states and service identities |
+| Markdown reports | Opt-in report per completed target, with full scan counts, confirmed-open ports (including unidentified services), and optional AI interpretation |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 
-Release **1.0.0** adds human-readable Markdown assessment reports with
-`--report-dir`. Each completed target is saved before the next scan, with
-metadata, settings, counts, and all observed port rows. Full structured records
-and raw evidence remain in memory. See the [assessment guide](docs/assessment-record.md)
-and [release notes](docs/releases/1.0.0.md).
+Release **1.1.0** focuses Markdown tables on confirmed-open ports and includes
+the optional AI interpretation, retrieved sources, and availability status.
+The measured section is saved before AI runs, preserving observations if AI fails.
+It also pins Rust 1.100.1 and adds portable project context and Codex workflow skills.
+Full structured records and raw evidence remain in memory. See the
+[assessment guide](docs/assessment-record.md) and [release notes](docs/releases/1.1.0.md).
 
 Port hints retain their separate `PORT HINT` column; only validated replies
 populate `SERVICE`. Supported identification remains finite. See the
@@ -65,9 +66,11 @@ controlled-lab validation.
 
 ## Build and install
 
-Use stable Rust with edition 2024 support. From the repository root:
+The repository pins Rust **1.100.1** in `rust-toolchain.toml`, using edition 2024.
+Install the toolchain on a new laptop, then build from the repository root:
 
 ```bash
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked
 ./target/release/rmap --help
 cargo install --path . --locked
@@ -97,7 +100,12 @@ rmap --tcp --target 127.0.0.1 --ports 22,80,8080 --report-dir reports
 ```
 
 Reports use `<run-id>_<target-ip>.md` filenames and never overwrite existing
-files. They include all collected rows, even when console filtering hides some.
+files. Tables show all confirmed-open ports, including unidentified services;
+summary counts include every probe and the full evidence stays in memory.
+To include the separate AI interpretation and retrieved research sources, add
+`--ai --report-dir reports`. The measured section is saved first; AI failure is
+recorded as unavailable without losing that section. Without `--ai`, the report
+explicitly states that interpretation was not requested.
 Failed target scans and unattempted targets produce no report; earlier reports
 remain saved. See [report contents and failure behavior](docs/assessment-record.md#markdown-reports).
 
@@ -163,6 +171,7 @@ and the [recorded console example](docs/examples.md).
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
 | [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and Markdown reports |
+| [1.1.0 release notes](docs/releases/1.1.0.md) | Open-port Markdown reports, saved AI interpretation, pinned Rust, and portable Codex workflows |
 | [1.0.0 release notes](docs/releases/1.0.0.md) | Markdown assessment reports, CLI behavior, validation, and limits |
 | [0.8.2 release notes](docs/releases/0.8.2.md) | Broader service coverage, supervised AI-development experiment, validation, and limits |
 | [Project layout](docs/project-layout.md) | Source responsibilities, constants, and test organization |
@@ -185,3 +194,10 @@ cargo build --release --offline --locked
 
 Tests use fixtures, fake probes, and in-memory streams. They do not establish
 live scan accuracy, and validation does not require network scans or AI calls.
+
+For Codex on another laptop, start with [AGENTS.md](AGENTS.md). It records project
+context and routes to the portable skills under `skills/`: scaffolding a task,
+reviewing/committing/opening a PR, and merging/publishing minor or major releases.
+The skill files are repository sources, not a global installation; AGENTS.md links
+them explicitly so a new session can read them. Standard host skill directories
+can be populated separately where writable.

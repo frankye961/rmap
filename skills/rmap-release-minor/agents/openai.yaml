@@ -1,0 +1,4 @@
+interface:
+  display_name: "rmap: merge and minor release"
+  short_description: "Merge a reviewed rmap PR and publish a minor release"
+  default_prompt: "Use $rmap-release-minor for the current authorized rmap task."
