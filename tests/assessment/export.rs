@@ -1,0 +1,269 @@
+use super::{save_target_report, write_report};
+use std::fs;
+use std::io::{self, Write};
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use uuid::Uuid;
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("rmap-report-test-{}", Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn saves_exact_markdown_bytes_at_the_expected_target_path() {
+    let directory = TestDirectory::new();
+    let target = Ipv4Addr::new(192, 0, 2, 10);
+    let markdown = "# Assessment\r\n\r\nObserved service: café\n";
+
+    let path = save_target_report(&directory.0, "fixture-run", target, markdown).unwrap();
+
+    assert_eq!(path, directory.0.join("fixture-run_192.0.2.10.md"));
+    assert_eq!(fs::read(path).unwrap(), markdown.as_bytes());
+}
+
+#[test]
+fn refuses_to_overwrite_an_existing_report_and_preserves_its_contents() {
+    let directory = TestDirectory::new();
+    let target = Ipv4Addr::new(192, 0, 2, 10);
+    let path = save_target_report(&directory.0, "fixture-run", target, "original report").unwrap();
+
+    let error = save_target_report(&directory.0, "fixture-run", target, "replacement").unwrap_err();
+
+    assert!(error.contains("Cannot create report"));
+    assert!(error.contains(&path.display().to_string()));
+    assert_eq!(fs::read_to_string(path).unwrap(), "original report");
+}
+
+#[test]
+fn separate_targets_and_runs_do_not_collide() {
+    let directory = TestDirectory::new();
+    for (run, target, content) in [
+        ("run-one", Ipv4Addr::new(192, 0, 2, 10), "first target"),
+        ("run-one", Ipv4Addr::new(192, 0, 2, 11), "second target"),
+        ("run-two", Ipv4Addr::new(192, 0, 2, 10), "repeated target"),
+    ] {
+        let path = save_target_report(&directory.0, run, target, content).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), content);
+    }
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 3);
+}
+
+#[test]
+fn invalid_destinations_report_the_path_without_creating_directories() {
+    let directory = TestDirectory::new();
+    let regular_file = directory.0.join("regular-file");
+    fs::write(&regular_file, "keep this file").unwrap();
+    let missing = directory.0.join("missing");
+
+    for output_dir in [&missing, &regular_file] {
+        let error = save_target_report(output_dir, "fixture-run", Ipv4Addr::LOCALHOST, "report")
+            .unwrap_err();
+        let expected = output_dir.join("fixture-run_127.0.0.1.md");
+        assert!(error.contains("Cannot create report"));
+        assert!(error.contains(&expected.display().to_string()));
+    }
+    assert!(!missing.exists());
+    assert_eq!(fs::read_to_string(regular_file).unwrap(), "keep this file");
+}
+
+#[test]
+fn partial_write_failure_removes_the_incomplete_file_and_allows_retry() {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("fixture-run_127.0.0.1.md");
+
+    let error = write_report(&path, |file| {
+        file.write_all(b"partial contents")?;
+        Err(io::Error::other("fixture storage failure"))
+    })
+    .unwrap_err();
+
+    assert!(error.contains("Cannot write report"));
+    assert!(error.contains(&path.display().to_string()));
+    assert!(error.contains("fixture storage failure"));
+    assert!(!path.exists());
+    save_target_report(&directory.0, "fixture-run", Ipv4Addr::LOCALHOST, "complete").unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), "complete");
+}
+
+#[test]
+fn cleanup_failure_is_reported_alongside_the_original_write_error() {
+    let directory = TestDirectory::new();
+    let path = directory.0.join("report.md");
+
+    let error = write_report(&path, |file| {
+        file.write_all(b"partial contents")?;
+        // Make removal fail deterministically without relying on OS permissions or disk exhaustion.
+        fs::rename(&path, directory.0.join("partial.md"))?;
+        fs::create_dir(&path)?;
+        Err(io::Error::other("fixture storage failure"))
+    })
+    .unwrap_err();
+
+    assert!(error.contains("fixture storage failure"));
+    assert!(error.contains("cannot remove incomplete report"));
+    assert!(error.contains(&path.display().to_string()));
+    assert!(path.is_dir());
+}
+
+fn report_config(directory: &std::path::Path) -> crate::cli::CliConfig {
+    let mut args = [
+        "--target",
+        "192.0.2.10,192.0.2.11,192.0.2.12",
+        "--ports",
+        "22-24",
+        "--report-dir",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.push(directory.display().to_string());
+    crate::cli::parse_cli(&args).unwrap()
+}
+
+fn fixture_outcome(
+    settings: &crate::model::assessment::AssessmentSettings,
+) -> crate::model::ScanOutcome {
+    use crate::model::{PortStatus, ScanOutcome, ScanResult};
+    use std::time::Duration;
+
+    ScanOutcome {
+        effective_concurrency: Some(2),
+        result: Ok(settings
+            .ports
+            .iter()
+            .zip([PortStatus::Closed, PortStatus::Open, PortStatus::Unknown])
+            .map(|(&port, status)| ScanResult::new(port, settings.method, status, Duration::ZERO))
+            .collect()),
+    }
+}
+
+#[test]
+fn cli_saves_first_target_before_the_next_scan_and_skips_failed_or_unattempted_targets() {
+    use crate::assessment::{capture_targets, start_assessment};
+    use crate::model::{ScanFailure, ScanOutcome};
+
+    let directory = TestDirectory::new();
+    let config = report_config(&directory.0);
+    assert!(config.open_only);
+    let mut record = start_assessment(&config).unwrap();
+    let first_path = directory.0.join(format!("{}_192.0.2.10.md", record.run_id));
+    let mut attempts = 0;
+    let error = capture_targets(
+        &mut record,
+        |_, settings| {
+            attempts += 1;
+            if attempts == 1 {
+                fixture_outcome(settings)
+            } else {
+                assert_eq!(attempts, 2, "The third target must not be scanned");
+                assert!(
+                    first_path.is_file(),
+                    "The first report must already be saved"
+                );
+                ScanOutcome {
+                    effective_concurrency: Some(1),
+                    result: Err(ScanFailure {
+                        error: "fixture incomplete scan".into(),
+                        results: fixture_outcome(settings).result.unwrap(),
+                    }),
+                }
+            }
+        },
+        |record, target| crate::present_target(&config, record, target, None),
+    )
+    .unwrap_err();
+
+    assert_eq!(error, "fixture incomplete scan");
+    assert_eq!(attempts, 2);
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
+    let markdown = fs::read_to_string(first_path).unwrap();
+    assert!(markdown.contains(&record.run_id));
+    assert!(markdown.contains(env!("CARGO_PKG_VERSION")));
+    assert!(markdown.contains("| 22 | TCP | closed |"));
+    assert!(markdown.contains("| 24 | TCP | undetermined |"));
+    assert!(markdown.contains("**Ports tested:** 3"));
+    assert!(markdown.contains("**Ports observed open:** 1"));
+    assert!(markdown.contains("**Effective concurrency:** 2"));
+    assert!(record.finished_at.is_none());
+    assert_eq!(record.targets.len(), 2);
+    assert_eq!(record.targets[1].results.len(), 3);
+}
+
+#[test]
+fn saving_failure_stops_later_targets_without_erasing_successful_scan_observations() {
+    use crate::assessment::{capture_targets, start_assessment};
+
+    let directory = TestDirectory::new();
+    let config = report_config(&directory.0);
+    let mut record = start_assessment(&config).unwrap();
+    let blocked_path = directory.0.join(format!("{}_192.0.2.11.md", record.run_id));
+    fs::create_dir(&blocked_path).unwrap();
+    let mut attempts = 0;
+    let error = capture_targets(
+        &mut record,
+        |_, settings| {
+            attempts += 1;
+            fixture_outcome(settings)
+        },
+        |record, target| crate::present_target(&config, record, target, None),
+    )
+    .unwrap_err();
+
+    assert!(error.contains("Cannot create report"));
+    assert!(error.contains(&blocked_path.display().to_string()));
+    assert_eq!(attempts, 2);
+    assert!(
+        directory
+            .0
+            .join(format!("{}_192.0.2.10.md", record.run_id))
+            .is_file()
+    );
+    assert!(record.targets[1].error.is_none());
+    assert_eq!(record.targets[1].results.len(), 3);
+    assert!(record.targets[1].finished_at.is_some());
+    assert!(record.finished_at.is_none());
+}
+
+#[test]
+fn absence_of_report_option_does_not_attempt_file_writes() {
+    use crate::assessment::{capture_targets, start_assessment};
+
+    let directory = TestDirectory::new();
+    let mut config = report_config(&directory.0);
+    config.report_dir = None;
+    let mut record = start_assessment(&config).unwrap();
+    capture_targets(
+        &mut record,
+        |_, settings| fixture_outcome(settings),
+        |record, target| crate::present_target(&config, record, target, None),
+    )
+    .unwrap();
+
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 0);
+    assert_eq!(record.targets.len(), 3);
+    assert!(record.finished_at.is_some());
+}
+
+#[test]
+fn cli_rejects_missing_report_directory_before_starting_any_scan() {
+    let directory = TestDirectory::new();
+    let missing = directory.0.join("missing");
+    let config = report_config(&missing);
+
+    let error = crate::run(&config).unwrap_err();
+
+    assert!(error.contains("must be an existing directory"));
+    assert!(error.contains(&missing.display().to_string()));
+    assert!(!missing.exists());
+}

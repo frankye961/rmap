@@ -46,7 +46,7 @@ fn per_host_descriptor_reductions_reach_the_record_without_changing_the_request(
                     .collect()),
             }
         },
-        |_| {},
+        |_, _| Ok(()),
     )
     .unwrap();
 

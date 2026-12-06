@@ -1,23 +1,28 @@
-# In-memory assessment capture
+# Assessment capture and Markdown reports
 
 The first harness building block is a record of what rmap was asked to scan,
 what actually ran, and what it observed. The data structures are defined in
 `src/model/assessment.rs`. Normal scanning initializes one in-memory run record
 before the target loop. Each attempted target receives a record, and returned
-measurements move into it before reporting. Export, import, policy evaluation,
-a check runner, and additional AI workflows are not implemented.
+measurements move into it before reporting. Optional Markdown reports save a
+human-readable view of each successfully completed target. Lossless structured
+export, import, policy evaluation, a check runner, and additional AI workflows
+are not implemented.
 
 `mapper::assessment::map_assessment_settings` captures resolved CLI settings.
 `assessment::start_assessment` creates a UUID v4 run identifier, compiled package
 version, start timestamp, and settings. The Git revision remains unknown unless
 reliably supplied. `capture_targets` then runs each selected host in order,
-retains its scan outcome, and lends the stored observations to the existing
-measured report and optional AI interpretation.
+retains its scan outcome, and lends the stored record and target observations
+to a fallible callback for Markdown saving, measured reporting, and optional AI
+interpretation. Borrowing the record avoids cloning settings or result vectors.
 
 The caller owns the record throughout capture. A returned scan error does not
 consume it: earlier targets, the failed target, and any supplied partial results
-remain available to that caller. The CLI currently keeps this record only inside
-`run`; it is discarded when that function exits. Nothing is written to a file.
+remain available to that caller. The CLI keeps the full record inside `run`;
+it is discarded when that function exits. With `--report-dir`, successfully
+completed targets are saved before the next target is attempted. Failed target
+assessments, including their partial results, are not exported.
 Capture accepts a newly initialized record only. Reusing an already started
 or completed record is rejected before scanning, preserving its old evidence.
 Resuming a partial run is not implemented.
@@ -70,7 +75,7 @@ batch remain in the record. Targets never attempted remain visible only in the
 requested scope, rather than receiving invented observations.
 
 The run finish timestamp is set only when all selected hosts and their
-presentation callbacks complete. It remains absent on early scan error. A
+presentation callbacks complete. It remains absent on early scan or saving error. A
 completed run can contain closed, uncertain, or failed individual probes;
 completion is not a claim of vulnerability, reachability, or policy compliance.
 Optional AI failures keep their existing separate reporting and do not alter
@@ -79,7 +84,8 @@ measured results or cause later scans to stop.
 Use SystemTime for wall-clock context. Preserve the scanner's existing monotonic
 elapsed measurements rather than subtracting wall-clock timestamps, since wall
 clocks can change during a run. No signal handler or recovery from process
-termination is added; interruption does not create a durable record.
+termination is added. Previously saved reports remain after interruption, but an
+interrupted write can leave incomplete output; crash recovery is not implemented.
 
 ## Ownership and implementation
 
@@ -91,7 +97,9 @@ termination is added; interruption does not create a durable record.
 - `scan/worker.rs`: preserve collected measurements if a batch cannot finish.
   Per-probe task failures still produce Unknown results as before.
 - `assessment/mod.rs`: initialize records, store target results before propagating
-  a scan-level error, and mark completion at the boundaries above.
+  a scan-level error, propagate callback errors, and mark completion at the boundaries above.
+- `assessment/export.rs`: create new files, write Markdown, and clean up detected partial writes.
+- `report/assessment.rs`: render metadata, scan settings, counts, and all observed port rows.
 - `main.rs`: provide the existing scanner, progress, reporting, and optional AI
   callbacks. The assessment settings drive method, target scope, ports, timeout,
   and requested concurrency; display filtering remains a presentation choice.
@@ -109,25 +117,57 @@ rows, raw banner bytes, diagnostic preservation, result ownership, target-level
 and per-port failures, partial batches, fail-fast ordering, and completion before
 presentation. Invalid-input scanner tests stop before socket setup; an empty TCP
 batch exercises metadata capture without sending any probe. No live scan or AI
-request was made for this work.
+request was made for this work. Filesystem tests cover exact Markdown bytes,
+unique target/run filenames, overwrite refusal, invalid destinations, detected
+partial-write cleanup, and cleanup errors. CLI integration uses injected scan
+fixtures to verify immediate saving, hidden rows, failure ordering, and the
+absence of file writes when the option is omitted.
 
-In-memory capture is implemented in 0.8.0. Run identifiers, revision/version
-metadata, and start timestamps are retained but not yet displayed or persisted.
-These five fields have individual `expect(dead_code)` annotations in non-test
-builds, each explaining its pending export consumer. This keeps strict checks
-useful without pretending the fields already have production consumers. Rust
-flags an unfulfilled expectation when a field becomes used; remove its annotation
-when adding that consumer. Tests read the fields without lint exceptions.
-Normal measured rows and exit conventions remain intact.
+In-memory capture was introduced in 0.8.0. Run ID and version now have real
+Markdown consumers. Three remaining metadata fields (code revision, run start,
+and target start) retain narrowly scoped non-test dead-code expectations until
+they are consumed by reporting or structured export. Revision is currently unknown.
 
-Next, choose a versioned export format and add explicit file persistence. This
-will provide a consumer for metadata that currently exists only in memory.
-Tests for export should check uncertainty, partial runs, full banner bytes, and
-schema compatibility. Multi-position comparison and structured checks remain
-later milestones.
+Markdown is a presentation format, not a lossless evidence record. Versioned
+machine-readable export/import, full evidence persistence, comparisons, checks,
+and additional AI assessment workflows remain later work.
 
-No new CLI options, serialization format, or file persistence are introduced
-in this step. Define a versioned export format when persistence is implemented.
-Structured checks, findings, and attack-surface analysis follow once capture
-works. Multi-position comparisons, segmentation policies, OS fingerprinting,
-and vulnerability research remain separate later tasks.
+## Markdown reports
+
+```bash
+mkdir -p reports
+rmap --tcp --target 192.0.2.10,192.0.2.11 --ports 22-24 --report-dir reports
+```
+
+This command is a usage example, not a live experiment. `--report-dir` is
+optional and requires an existing directory. Without it, scanning and console
+reporting retain their prior behavior and no files are saved. The directory is
+checked before scanning; write access is established when the file is created.
+
+Each successfully completed target produces `<run-id>_<target-ip>.md` before
+AI interpretation and before the next target starts. A target that completes
+with only closed ports, timeouts, or undetermined probes still produces a report.
+A target-level scan error produces no report, including when it contains partial
+measurements. Later targets are skipped after that error. Earlier reports remain
+saved. Failed and unattempted targets are not exported as fabricated results.
+
+Contents currently include run ID, tool version, target, method, timeout in
+milliseconds, requested/effective worker limits, summary counts, and a table
+of port, transport, observed state, and identified service. Every collected row
+is included, irrespective of console filtering. Port hints never become observed
+service identities. ACK `unfiltered` is not counted as open, and UDP/FIN silence
+retains `open|filtered` uncertainty. Unknown identities are clearly labeled.
+An open port alone does not establish a vulnerability.
+
+The report currently excludes timestamps, full target scope, raw banners,
+request/reply bytes, structured HTTP/RPC evidence, per-port error details and
+timings, and AI interpretation. These remain in memory where available; the
+Markdown file cannot recreate the complete assessment. AI conclusions remain
+separate from measurements, and no new AI probing or attack execution is added.
+
+Existing files are never overwritten. Detected write failures close the file and
+attempt to remove incomplete output; cleanup failure is included in the error.
+Syntax errors exit 2. Invalid directories and saving errors exit 1. On a saving
+error, measured results are still printed, later targets are not attempted, and
+earlier reports remain intact. The successful scan result stays in memory as a
+completed target; a report-writing failure does not change its measured states.

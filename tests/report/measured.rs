@@ -48,7 +48,7 @@ fn console_filtering_does_not_remove_observations_from_the_assessment() {
             .map(|(port, status)| ScanResult::new(port, ScanMode::Tcp, status, Duration::ZERO))
             .collect()),
         },
-        |target| {
+        |_, target| {
             super::write_results(
                 &mut output,
                 &target.target.to_string(),
@@ -56,7 +56,8 @@ fn console_filtering_does_not_remove_observations_from_the_assessment() {
                 config.open_only,
                 config.mode,
             )
-            .unwrap()
+            .unwrap();
+            Ok(())
         },
     )
     .unwrap();

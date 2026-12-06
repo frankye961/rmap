@@ -2,6 +2,47 @@ use super::{CliConfig, parse_cli};
 use crate::model::ScanMode;
 
 #[test]
+fn markdown_report_directory_is_opt_in_and_does_not_change_scan_settings() {
+    let normal = parse_cli(&arguments(&[])).unwrap();
+    assert!(normal.report_dir.is_none());
+    for mode in ["--tcp", "--udp", "--syn", "--ack", "--fin"] {
+        let config = parse_cli(&arguments(&[mode, "--report-dir", "reports with spaces"])).unwrap();
+        assert_eq!(
+            config.report_dir.unwrap(),
+            std::path::PathBuf::from("reports with spaces")
+        );
+        assert_eq!(config.target, normal.target);
+        assert_eq!(config.ports, normal.ports);
+        assert_eq!(config.timeout, normal.timeout);
+        assert_eq!(config.concurrency, normal.concurrency);
+        assert!(!config.use_ai);
+    }
+}
+
+#[test]
+fn report_directory_rejects_missing_empty_option_tokens_and_repeated_values() {
+    for flags in [
+        vec!["--report-dir"],
+        vec!["--report-dir", ""],
+        vec!["--report-dir", "   "],
+        vec!["--report-dir", "--ai"],
+        vec!["--report-dir", "reports", "--report-dir", "other"],
+    ] {
+        let error = parse_cli(&arguments(&flags)).unwrap_err();
+        assert!(error.contains("--report-dir"), "{error}");
+    }
+}
+
+#[test]
+fn usage_explains_report_scope_and_saving_failure_behaviour() {
+    let help = super::usage();
+    assert!(help.contains("[--report-dir DIRECTORY]"));
+    assert!(help.contains("independently of console filtering"));
+    assert!(help.contains("without overwriting files"));
+    assert!(help.contains("Saving errors stop the run with exit status 1"));
+}
+
+#[test]
 fn syn_mode_is_optional_and_tcp_connect_remains_the_default() {
     assert_eq!(parse_cli(&arguments(&[])).unwrap().mode, ScanMode::Tcp);
     assert_eq!(

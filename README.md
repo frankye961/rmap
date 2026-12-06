@@ -1,6 +1,6 @@
-# rmap (ALPHA version)
+# rmap
 
-Current version: **0.8.2**.
+Current version: **1.0.0**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -15,8 +15,8 @@ explicit uncertainty are central to the project's research direction.
 
 The longer-term assessment direction includes observations from different source
 positions, explicit segmentation policies, and comparisons before and after
-remediation. In-memory assessment capture is implemented; policy evaluation,
-export, and comparison remain planned. See
+remediation. Assessment capture and optional per-target Markdown reports are
+implemented; policy evaluation, machine-readable export, and comparison remain planned. See
 [research goals and experiment guidance](docs/research.md).
 
 ## Contents
@@ -40,15 +40,19 @@ export, and comparison remain planned. See
 | Port hints | Separate offline TCP/UDP registered/default associations, explicitly unconfirmed |
 | Evidence | Measured states, timings, raw passive banners, bounded HTTP metadata and MQTT/Kafka request/reply evidence, diagnostics, structured service information |
 | Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
+| Markdown reports | Opt-in report per completed target, with scan settings, counts, and all observed port states and service identities |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 
-Release **0.8.2** adds separate `PORT HINT` labels from an offline
-registered/default-service catalog, MQTT identification on TCP 1883, Kafka
-identification on TCP 9092, and HTTP probing on 9080. Hints cover known port
-associations broadly; only validated replies populate `SERVICE`. See the
+Release **1.0.0** adds human-readable Markdown assessment reports with
+`--report-dir`. Each completed target is saved before the next scan, with
+metadata, settings, counts, and all observed port rows. Full structured records
+and raw evidence remain in memory. See the [assessment guide](docs/assessment-record.md)
+and [release notes](docs/releases/1.0.0.md).
+
+Port hints retain their separate `PORT HINT` column; only validated replies
+populate `SERVICE`. Supported identification remains finite. See the
 [service coverage guide](docs/mqtt-kafka-identification.md) and
 [catalog provenance/update instructions](data/README.md).
-Assessment records remain memory-only. See the [release notes](docs/releases/0.8.2.md).
 
 Open ports and advertised banners do not prove vulnerability. UDP silence and
 TCP timeouts retain uncertainty. RPC registrations are advertised endpoints,
@@ -84,6 +88,18 @@ rmap --tcp --target 127.0.0.1 --ports 22,80,8080 --timeout-ms 1000
 rmap --udp --target 127.0.0.1 --ports 53 --timeout-ms 1000
 rmap --target 192.0.2.10,192.0.2.0/30 --ports 22,80-82,443
 ```
+
+To save one Markdown report per successfully completed target:
+
+```bash
+mkdir -p reports
+rmap --tcp --target 127.0.0.1 --ports 22,80,8080 --report-dir reports
+```
+
+Reports use `<run-id>_<target-ip>.md` filenames and never overwrite existing
+files. They include all collected rows, even when console filtering hides some.
+Failed target scans and unattempted targets produce no report; earlier reports
+remain saved. See [report contents and failure behavior](docs/assessment-record.md#markdown-reports).
 
 For development, use `cargo run --` followed by the same options. Documentation
 addresses such as `192.0.2.10` stand in for your own authorized lab targets.
@@ -146,7 +162,8 @@ and the [recorded console example](docs/examples.md).
 | [Service identification](docs/service-identification.md) | Automatic HTTP/HTTPS, RPC, NFS, and SMB probe behavior |
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
-| [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and deferred export |
+| [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and Markdown reports |
+| [1.0.0 release notes](docs/releases/1.0.0.md) | Markdown assessment reports, CLI behavior, validation, and limits |
 | [0.8.2 release notes](docs/releases/0.8.2.md) | Broader service coverage, supervised AI-development experiment, validation, and limits |
 | [Project layout](docs/project-layout.md) | Source responsibilities, constants, and test organization |
 | [AI integration](docs/ai-integration.md) | Settings, prompts, search bounds, and optional local advisories |

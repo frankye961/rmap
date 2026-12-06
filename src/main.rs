@@ -1,7 +1,10 @@
 //! Entry point and orchestration of scanning, reporting, and optional AI analysis.
 
 use std::env;
+use std::path::Path;
 use std::process;
+
+use model::assessment::{AssessmentRecord, TargetAssessment};
 
 mod ai;
 mod assessment;
@@ -31,6 +34,14 @@ fn main() {
 }
 
 fn run(config: &cli::CliConfig) -> Result<(), String> {
+    if let Some(directory) = config.report_dir.as_deref()
+        && !directory.is_dir()
+    {
+        return Err(format!(
+            "Report directory '{}' must be an existing directory",
+            directory.display(),
+        ));
+    }
     let mut record = assessment::start_assessment(config)?;
     let ai_config = load_ai_config(config.use_ai);
     let port_strings: Vec<String> = record.settings.ports.iter().map(u16::to_string).collect();
@@ -38,14 +49,49 @@ fn run(config: &cli::CliConfig) -> Result<(), String> {
     assessment::capture_targets(
         &mut record,
         |address, settings| scan_target(address, settings, &ports),
-        |target| {
-            let address = target.target.to_string();
-            report::print_results(&address, &target.results, config.open_only, config.mode);
-            if let Some(ai_config) = ai_config.as_ref() {
-                print_interpretation(&address, ai_config, &target.results);
-            }
-        },
+        |record, target| present_target(config, record, target, ai_config.as_ref()),
     )
+}
+
+fn present_target(
+    config: &cli::CliConfig,
+    record: &AssessmentRecord,
+    target: &TargetAssessment,
+    ai_config: Option<&ai::config::AiConfig>,
+) -> Result<(), String> {
+    let export_result = save_assessment_report(config.report_dir.as_deref(), record, target);
+    let address = target.target.to_string();
+    report::print_results(&address, &target.results, config.open_only, config.mode);
+    // Keep measured results visible even if saving failed, then stop before AI or another target.
+    export_result?;
+    if let Some(ai_config) = ai_config {
+        print_interpretation(&address, ai_config, &target.results);
+    }
+    Ok(())
+}
+
+fn save_assessment_report(
+    directory: Option<&Path>,
+    record: &AssessmentRecord,
+    target: &TargetAssessment,
+) -> Result<(), String> {
+    let Some(directory) = directory else {
+        return Ok(());
+    };
+    let markdown = report::assessment::render_target_assessment(
+        &record.run_id,
+        &record.tool_version,
+        &record.settings,
+        target,
+    );
+    let path = assessment::export::save_target_report(
+        directory,
+        &record.run_id,
+        target.target,
+        &markdown,
+    )?;
+    eprintln!("Assessment report saved to {}", path.display());
+    Ok(())
 }
 
 fn scan_target(

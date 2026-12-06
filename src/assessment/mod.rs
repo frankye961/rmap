@@ -1,3 +1,5 @@
+pub mod export;
+
 use crate::cli::CliConfig;
 use crate::mapper::assessment::map_assessment_settings;
 use crate::model::ScanOutcome;
@@ -35,11 +37,11 @@ pub fn start_target_assessment(_target: Ipv4Addr) -> TargetAssessment {
     }
 }
 
-/// Retain each attempt before propagating a scan error. Presentation only borrows stored results.
+/// Retain each attempt before propagating a scan or reporting error. Callbacks borrow stored data.
 pub fn capture_targets(
     record: &mut AssessmentRecord,
     mut scan: impl FnMut(Ipv4Addr, &AssessmentSettings) -> ScanOutcome,
-    mut on_target: impl FnMut(&TargetAssessment),
+    mut on_target: impl FnMut(&AssessmentRecord, &TargetAssessment) -> Result<(), String>,
 ) -> Result<(), String> {
     if record.finished_at.is_some() || !record.targets.is_empty() {
         return Err("Assessment capture has already started".into());
@@ -54,7 +56,7 @@ pub fn capture_targets(
         if let Some(error) = &stored.error {
             return Err(error.clone());
         }
-        on_target(stored);
+        on_target(record, stored)?;
     }
     record.finished_at = Some(SystemTime::now());
     Ok(())

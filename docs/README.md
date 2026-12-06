@@ -17,7 +17,8 @@ uncertainty and model interpretation remain distinct.
 
 - [Architecture](architecture.md): control flow, models and evidence boundaries.
 - [Project layout](project-layout.md): module map, constants and offline tests.
-- [Assessment record](assessment-record.md): in-memory run/target capture, worker metadata, failure semantics, and deferred persistence.
+- [Assessment record](assessment-record.md): run/target capture, worker metadata, failure semantics, and per-target Markdown reports.
+- [1.0.0 release notes](releases/1.0.0.md): Markdown reports, CLI wiring, validation, and remaining evidence-export work.
 - [0.8.2 release notes](releases/0.8.2.md): port hints, MQTT/Kafka probes, development experiment, and limits.
 - [0.8.1 release notes](releases/0.8.1.md): banner completion and HTTP evidence fixes.
 - [0.8.0 release notes](releases/0.8.0.md): assessment capture foundation and deferred persistence.

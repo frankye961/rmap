@@ -60,7 +60,7 @@ rmap --help
 Cargo's installation directory, usually `~/.cargo/bin`, must be on `PATH`. Reinstall after source changes when invoking the installed `rmap`; building the project alone does not update that executable.
 
 After installation, `rmap --help` prints the startup banner with version
-`v0.8.2` without starting a scan. The same check can be made directly with
+`v1.0.0` without starting a scan. The same check can be made directly with
 `./target/release/rmap --help`.
 
 ## CLI options
@@ -77,11 +77,41 @@ After installation, `rmap --help` prints the startup banner with version
 | `--exclude-ports LIST` | Ports and inclusive ranges to remove from an earlier explicit `--ports` list; may be given once and must leave at least one selected port |
 | `--timeout-ms MILLISECONDS` | Optional positive timeout for network operations; defaults to `1000` ms |
 | `--concurrency N` | Maximum simultaneous probes; defaults to `256`, accepts `1` through `1024` |
+| `--report-dir DIRECTORY` | Save a Markdown report per successfully completed target to an existing directory; never overwrite existing files |
 | `--ai` | Request DeepSeek interpretation after the scan report |
 | `--help`, `-h` | Show command syntax without scanning |
 
 Only `--target` is required. Without a transport flag, rmap uses TCP. Without `--ports`, it selects ports 1–65535. Without `--timeout-ms`, it uses 1000 ms. `--tcp` and `--udp` cannot be combined or repeated. Each of `--syn`, `--ack`, and `--fin` works alone or with `--tcp` in either order; techniques cannot be combined, repeated, or used with `--udp`. Explicit `--ports` and `--timeout-ms` flags still require valid, nonempty values; invalid input stops the run before any connection attempt.
 
+
+## Save Markdown assessment reports
+
+```bash
+mkdir -p reports
+rmap --tcp --target 192.0.2.10,192.0.2.11 --ports 22-24 --report-dir reports
+```
+
+This is a usage example, not a measured experiment. The optional directory flag
+works with every scan method; it does not change scan scope or trigger extra
+probes. Quote paths containing spaces. The directory must exist before scanning.
+Without the flag, rmap writes no report files.
+
+Each completed target is saved immediately as `<run-id>_<target-ip>.md`, before
+AI interpretation or scanning the next target. A completed scan may contain
+closed ports, timeouts, or undetermined probes: these are observations, not a
+target-level failure. All collected rows appear in the report, independently of
+console filtering. The report includes run ID, version, method, timeout,
+requested/effective concurrency, summary counts, and port/transport/state/service
+columns. It currently excludes raw evidence, timestamps, and AI interpretation.
+
+Existing files are never overwritten. Invalid option syntax exits 2. A missing
+or invalid directory is rejected before scanning with exit 1. Saving errors also
+exit 1 and stop later targets, while the completed target's measured results are
+still displayed. Failed target scans and unattempted targets produce no report;
+earlier saved reports remain. Detected write failures trigger partial-file
+cleanup; a cleanup failure is included in the error. This is a human-readable
+report, not a lossless export or an import/comparison format. See the
+[assessment guide](assessment-record.md#markdown-reports).
 
 ## Select TCP connect, TCP SYN, TCP ACK, TCP FIN, or UDP
 

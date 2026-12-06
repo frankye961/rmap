@@ -7,9 +7,7 @@ use std::time::{Duration, SystemTime};
 /// One CLI run, including its declared scope and any target assessments collected so far.
 #[derive(Debug)]
 pub struct AssessmentRecord {
-    #[cfg_attr(not(test), expect(dead_code, reason = "Pending run identity export"))]
     pub run_id: String,
-    #[cfg_attr(not(test), expect(dead_code, reason = "Pending build metadata export"))]
     pub tool_version: String,
     /// Unknown until revision information is supplied; a version alone does not identify local edits.
     #[cfg_attr(
