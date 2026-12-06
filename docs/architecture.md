@@ -1,7 +1,7 @@
 # Architecture
 
-Version **0.8.2** adds separate port hints and MQTT/Kafka protocol identification
-to the existing passive banner and HTTP evidence pipeline.
+Version **1.0.0** adds per-target Markdown assessment reports to the existing
+scanner, service-identification, and evidence pipeline.
 It combines in-memory run and target assessment capture with bounded TCP
 SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
@@ -19,8 +19,9 @@ TCP port 2049 through the same bounded RPC exchange. See the
 rmap is also the author's research project in networking and cybersecurity.
 The current architecture separates measurements, protocol identification, and
 optional AI interpretation. Assessment context now retains complete observations
-in memory. File export, connectivity-policy evaluation, and cross-run comparison
-remain planned. See [research direction](research.md).
+in memory, with an opt-in Markdown view saved after each completed target.
+Lossless structured export, connectivity-policy evaluation, and cross-run
+comparison remain planned. See [research direction](research.md).
 
 rmap is a Rust network scanner inspired by Nmap, with optional AI research into observed services, possible CVEs, and public exploit references. It scans selected ports concurrently through bounded Tokio tasks for each unique IPv4 target using TCP connect, raw TCP SYN, ACK, or FIN probes, or empty UDP probes. Hosts are processed sequentially.
 
@@ -298,7 +299,7 @@ AI is disabled unless explicitly requested. DeepSeek receives at most eight meas
 
 The tool captures actual returned source links separately from the model's answer. Snippets and banners are untrusted data. The prompt requires applicability checks and citations, but model conclusions remain interpretations. A source link does not prove the model has interpreted it correctly or that a target is vulnerable.
 
-## In-memory assessment capture
+## Assessment capture and optional Markdown reports
 
 One assessment record is initialized per invocation. `assessment::capture_targets`
 keeps the existing sequential target order while the scanner continues bounded
@@ -313,9 +314,14 @@ are captured before those callbacks. A scan-level failure stores the failed
 attempt and available observations, retains earlier targets, stops later hosts,
 and preserves the CLI error. Per-port Unknown results do not abort the run.
 The run is marked finished only after all targets and presentation callbacks
-complete. Records remain in memory; no export, database, or new CLI flag is
-introduced. See [assessment capture](assessment-record.md) for precise lifecycle
-semantics and the remaining persistence work.
+complete. With `--report-dir`, the callback borrows the run metadata and saves
+one Markdown report per successfully completed target before AI or the next scan.
+Saving failures propagate after measured results are displayed, preserving earlier
+files and stopping later hosts. Failed or unattempted targets produce no report.
+The full evidence record remains in memory; Markdown contains metadata, settings,
+counts, and every port/transport/state/service row, rather than raw evidence.
+No database, structured export, or import is introduced. See
+[assessment capture](assessment-record.md) for lifecycle and report boundaries.
 
 ## Shared mechanics and method boundaries
 
@@ -372,7 +378,7 @@ packet, or AI call is part of ACK scanning. No ICMP decoding or retries are adde
 The report receives the scan method separately: full/range scans retain unfiltered
 rows and count hidden timeouts/local failures. Optional AI instructions preserve
 these limits without changing measurements. Raw headers/correlation numbers still
-require external captures for reproducible experiments; record export is deferred.
+require external captures for reproducible experiments; full evidence export is deferred.
 
 See the [Alpine qualification guide](experiments/alpine-first-run.md) and
 [SYN-versus-ACK plan](experiments/syn-vs-ack.md). Offline tests are not live findings.

@@ -67,7 +67,10 @@ fn target_capture_retains_http_response_evidence_without_shortening_it() {
             effective_concurrency: Some(1),
             result: Ok(observations.take().unwrap()),
         },
-        |target| assert!(target.results[0].http_response.is_some()),
+        |_, target| {
+            assert!(target.results[0].http_response.is_some());
+            Ok(())
+        },
     )
     .unwrap();
 
@@ -94,7 +97,7 @@ fn capture_rejects_reuse_without_rescanning_or_overwriting_prior_evidence() {
         let error = capture_targets(
             &mut record,
             |_, _| panic!("Reusing a record must not launch scans"),
-            |_| panic!("Reusing a record must not present new results"),
+            |_, _| panic!("Reusing a record must not present new results"),
         )
         .unwrap_err();
 
@@ -128,7 +131,7 @@ fn retains_all_observations_and_per_target_worker_limits_without_cloning_results
                 result: Ok(results),
             }
         },
-        |target| {
+        |_, target| {
             assert!(target.finished_at.is_some());
             assert!(target.error.is_none());
             assert_eq!(target.results.as_ptr(), allocation.get());
@@ -137,6 +140,7 @@ fn retains_all_observations_and_per_target_worker_limits_without_cloning_results
                 banners.get()
             );
             presented.push(target.target);
+            Ok(())
         },
     )
     .unwrap();
@@ -191,7 +195,10 @@ fn setup_failure_retains_the_failed_target_and_earlier_results_then_stops() {
                 }
             }
         },
-        |target| presented.push(target.target),
+        |_, target| {
+            presented.push(target.target);
+            Ok(())
+        },
     )
     .unwrap_err();
 
@@ -219,7 +226,7 @@ fn scheduler_failure_keeps_the_worker_limit_when_it_was_already_selected() {
             effective_concurrency: Some(2),
             result: Err("fixture scheduling failure".into()),
         },
-        |_| panic!("A failed scan must not invoke successful-target presentation"),
+        |_, _| panic!("A failed scan must not invoke successful-target presentation"),
     )
     .unwrap_err();
 
@@ -241,7 +248,7 @@ fn scan_failure_keeps_partial_measurements_from_the_failed_target() {
                 results: results(),
             }),
         },
-        |_| panic!("A failed scan must not invoke successful-target presentation"),
+        |_, _| panic!("A failed scan must not invoke successful-target presentation"),
     )
     .unwrap_err();
 
@@ -281,7 +288,10 @@ fn per_port_unknown_results_do_not_become_a_target_level_failure() {
                 result: Ok(results),
             }
         },
-        |_| presented += 1,
+        |_, _| {
+            presented += 1;
+            Ok(())
+        },
     )
     .unwrap();
 
@@ -308,10 +318,11 @@ fn target_finish_is_recorded_before_presentation_and_not_overwritten_afterward()
             effective_concurrency: Some(1),
             result: Ok(results()),
         },
-        |target| {
+        |_, target| {
             assert!(target.finished_at.is_some());
             assert!(target.finished_at.unwrap() <= SystemTime::now());
             finished_when_presented = target.finished_at;
+            Ok(())
         },
     )
     .unwrap();

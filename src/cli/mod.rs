@@ -1,5 +1,6 @@
 //! CLI parsing, with port and target validation separated from option handling.
 
+use std::path::PathBuf;
 use std::slice::Iter;
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ struct Options {
     use_syn: bool,
     use_ack: bool,
     use_fin: bool,
+    report_dir: Option<PathBuf>,
 }
 
 pub fn parse_cli(args: &[String]) -> Result<CliConfig, String> {
@@ -45,6 +47,13 @@ impl Options {
             "--ack" => set_flag(&mut self.use_ack, flag),
             "--fin" => set_flag(&mut self.use_fin, flag),
             "--ai" => set_flag(&mut self.use_ai, flag),
+            "--report-dir" => {
+                let value = next_value(args, flag)?;
+                if value.trim().is_empty() || value.starts_with("--") {
+                    return Err("--report-dir requires a directory path".into());
+                }
+                set_once(&mut self.report_dir, PathBuf::from(value), flag)
+            }
             "--target" => {
                 let targets = targets::parse_targets(next_value(args, flag)?)?;
                 set_once(&mut self.target, targets, flag)
@@ -132,6 +141,7 @@ impl Options {
             mode,
             use_ai: self.use_ai,
             concurrency: self.concurrency.unwrap_or(DEFAULT_CONCURRENCY),
+            report_dir: self.report_dir,
         })
     }
 }

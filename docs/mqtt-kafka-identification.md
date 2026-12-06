@@ -88,7 +88,8 @@ Read [Kafka API version negotiation and wire protocol](https://kafka.apache.org/
 partial malformed replies, errors, and monotonic identification duration.
 Passive bytes stay in `banner`. Parsed identity goes through the existing
 service mapper. Measured connection state and elapsed time remain unchanged.
-Records remain memory-only. Reporting keeps binary payloads out of the table;
+Full evidence remains memory-only; optional Markdown reports save state/service
+rows rather than binary payloads. Reporting keeps binary payloads out of the table;
 optional AI receives escaped previews and explicit unconfirmed-hint labels.
 
 Offline tests cover request bytes, authentication refusal, fragmented/partial

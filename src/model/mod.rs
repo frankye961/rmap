@@ -98,6 +98,19 @@ pub enum PortStatus {
     Unfiltered,
 }
 
+impl PortStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Closed => "closed",
+            Self::Filtered => "filtered",
+            Self::OpenOrFiltered => "open|filtered",
+            Self::Unknown => "undetermined",
+            Self::Unfiltered => "unfiltered",
+        }
+    }
+}
+
 pub use ai::{AiAnalysis, CveCandidate, WebSource};
 pub use scan_outcome::{ScanFailure, ScanOutcome};
 

@@ -7,9 +7,11 @@ there is no workspace split or new runtime service.
 
 ```text
 src/
-├── main.rs                     CLI → scan → measured report → optional AI
+├── main.rs                     CLI → scan → optional Markdown → measured report → optional AI
 ├── settings.rs                 Shared scan defaults and limits
-├── assessment/mod.rs           Run/target lifecycle and capture through injected scan/presentation callbacks
+├── assessment/
+│   ├── mod.rs                  Run/target lifecycle and capture through injected scan/report callbacks
+│   └── export.rs               New report files, writes, and partial-write cleanup
 ├── cli/
 │   ├── mod.rs                  Option state, duplicate checks, defaults
 │   ├── config.rs               Validated CliConfig
@@ -74,6 +76,7 @@ src/
 │   ├── branding.rs             Startup banner and Cargo version
 │   ├── constants.rs            Layout widths and display/progress bounds
 │   ├── measured.rs             Port rows, uncertainty notes, RPC tables
+│   ├── assessment.rs           Markdown metadata, settings, summary, and all port rows
 │   ├── ai.rs                   Separate interpretation and source display
 │   └── progress.rs             Throttled stderr progress
 ├── ai/

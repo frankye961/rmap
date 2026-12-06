@@ -274,14 +274,7 @@ fn write_rpc_mappings(
 }
 
 fn format_result(result: &ScanResult) -> String {
-    let status = match result.status {
-        PortStatus::Open => "open",
-        PortStatus::Closed => "closed",
-        PortStatus::Filtered => "filtered",
-        PortStatus::OpenOrFiltered => "open|filtered",
-        PortStatus::Unknown => "undetermined",
-        PortStatus::Unfiltered => "unfiltered",
-    };
+    let status = result.status.as_str();
     let detail = if let Some(error) = &result.error {
         error.clone()
     } else if let Some(data) = result.banner.as_deref().filter(|data| !data.is_empty()) {
