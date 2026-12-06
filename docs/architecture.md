@@ -1,7 +1,7 @@
 # Architecture
 
-Version **1.0.0** adds per-target Markdown assessment reports to the existing
-scanner, service-identification, and evidence pipeline.
+Version **1.1.0** displays confirmed-open ports in per-target Markdown reports
+and appends optional AI interpretation after preserving measured observations.
 It combines in-memory run and target assessment capture with bounded TCP
 SMB2 and NFSv3 identification, portmapper v2
 identification and DUMP enumeration, HTTP/HTTPS probing, and passive SSH, FTP,
@@ -319,7 +319,11 @@ one Markdown report per successfully completed target before AI or the next scan
 Saving failures propagate after measured results are displayed, preserving earlier
 files and stopping later hosts. Failed or unattempted targets produce no report.
 The full evidence record remains in memory; Markdown contains metadata, settings,
-counts, and every port/transport/state/service row, rather than raw evidence.
+full counts, and confirmed-open port/transport/state/service rows rather than raw
+evidence. When requested, the existing AI result is appended as a separate section
+after the measured report is saved. AI failures append an availability message;
+they do not invalidate measurements or block the next host. Report append errors
+are I/O failures and stop later hosts while preserving the measured section.
 No database, structured export, or import is introduced. See
 [assessment capture](assessment-record.md) for lifecycle and report boundaries.
 

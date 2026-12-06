@@ -37,7 +37,8 @@ fn report_directory_rejects_missing_empty_option_tokens_and_repeated_values() {
 fn usage_explains_report_scope_and_saving_failure_behaviour() {
     let help = super::usage();
     assert!(help.contains("[--report-dir DIRECTORY]"));
-    assert!(help.contains("independently of console filtering"));
+    assert!(help.contains("only confirmed-open ports"));
+    assert!(help.contains("counts use every observation"));
     assert!(help.contains("without overwriting files"));
     assert!(help.contains("Saving errors stop the run with exit status 1"));
 }

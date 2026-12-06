@@ -1,10 +1,11 @@
 //! Entry point and orchestration of scanning, reporting, and optional AI analysis.
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use model::assessment::{AssessmentRecord, TargetAssessment};
+use report::assessment_ai::{AiReport, render_ai_section};
 
 mod ai;
 mod assessment;
@@ -63,9 +64,34 @@ fn present_target(
     let address = target.target.to_string();
     report::print_results(&address, &target.results, config.open_only, config.mode);
     // Keep measured results visible even if saving failed, then stop before AI or another target.
-    export_result?;
-    if let Some(ai_config) = ai_config {
-        print_interpretation(&address, ai_config, &target.results);
+    let report_path = export_result?;
+    finish_target_report(report_path.as_deref(), config.use_ai, || match ai_config {
+        Some(config) => analyze_target(&address, config, &target.results),
+        None => Err(
+            "AI configuration is unavailable; see the configuration error in the console".into(),
+        ),
+    })
+}
+
+fn finish_target_report(
+    path: Option<&Path>,
+    ai_requested: bool,
+    analyze: impl FnOnce() -> Result<model::AiAnalysis, String>,
+) -> Result<(), String> {
+    let analysis = if ai_requested { Some(analyze()) } else { None };
+    let state = match &analysis {
+        None => AiReport::NotRequested,
+        Some(Ok(analysis)) => {
+            report::print_ai_analysis(analysis);
+            AiReport::Available(analysis)
+        }
+        Some(Err(error)) => {
+            eprintln!("\nAI analysis unavailable: {error}");
+            AiReport::Unavailable(error)
+        }
+    };
+    if let Some(path) = path {
+        assessment::export::append_report_section(path, &render_ai_section(state))?;
     }
     Ok(())
 }
@@ -74,9 +100,9 @@ fn save_assessment_report(
     directory: Option<&Path>,
     record: &AssessmentRecord,
     target: &TargetAssessment,
-) -> Result<(), String> {
+) -> Result<Option<PathBuf>, String> {
     let Some(directory) = directory else {
-        return Ok(());
+        return Ok(None);
     };
     let markdown = report::assessment::render_target_assessment(
         &record.run_id,
@@ -91,7 +117,7 @@ fn save_assessment_report(
         &markdown,
     )?;
     eprintln!("Assessment report saved to {}", path.display());
-    Ok(())
+    Ok(Some(path))
 }
 
 fn scan_target(
@@ -130,17 +156,14 @@ fn load_ai_config(enabled: bool) -> Option<ai::config::AiConfig> {
     }
 }
 
-fn print_interpretation(
+fn analyze_target(
     target: &str,
     config: &ai::config::AiConfig,
     results: &[model::ScanResult],
-) {
+) -> Result<model::AiAnalysis, String> {
     eprintln!(
         "Starting AI web research and interpretation for {target} (session timeout: {} ms).",
         config.timeout.as_millis()
     );
-    match ai::service::analyze(config, results) {
-        Ok(analysis) => report::print_ai_analysis(&analysis),
-        Err(error) => eprintln!("\nAI analysis unavailable: {error}"),
-    }
+    ai::service::analyze(config, results)
 }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "rmap: start and scaffold"
+  short_description: "Start an rmap branch and scaffold Rust functions"
+  default_prompt: "Use $rmap-scaffold-task for the current authorized rmap task."

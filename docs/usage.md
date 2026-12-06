@@ -43,9 +43,10 @@ rmap --tcp --target 192.0.2.10 --ports 111,2049 --timeout-ms 1000
 This command has not been run as part of offline validation; it is not an
 example of a measured finding.
 
-Build with stable Rust supporting edition 2024:
+Build with the Rust 1.100.1 toolchain pinned in `rust-toolchain.toml` (edition 2024):
 
 ```bash
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked
 ./target/release/rmap --help
 ```
@@ -60,7 +61,7 @@ rmap --help
 Cargo's installation directory, usually `~/.cargo/bin`, must be on `PATH`. Reinstall after source changes when invoking the installed `rmap`; building the project alone does not update that executable.
 
 After installation, `rmap --help` prints the startup banner with version
-`v1.0.0` without starting a scan. The same check can be made directly with
+`v1.1.0` without starting a scan. The same check can be made directly with
 `./target/release/rmap --help`.
 
 ## CLI options
@@ -96,13 +97,26 @@ works with every scan method; it does not change scan scope or trigger extra
 probes. Quote paths containing spaces. The directory must exist before scanning.
 Without the flag, rmap writes no report files.
 
-Each completed target is saved immediately as `<run-id>_<target-ip>.md`, before
-AI interpretation or scanning the next target. A completed scan may contain
+Each completed target's measured section is saved immediately as
+`<run-id>_<target-ip>.md`, before AI interpretation or scanning the next target.
+A completed scan may contain
 closed ports, timeouts, or undetermined probes: these are observations, not a
-target-level failure. All collected rows appear in the report, independently of
-console filtering. The report includes run ID, version, method, timeout,
+target-level failure. The table shows only confirmed-open ports, including
+services that remain unidentified; summary counts include every probe. Console
+filtering and Markdown filtering never remove the underlying observations.
+The report includes run ID, version, method, timeout,
 requested/effective concurrency, summary counts, and port/transport/state/service
-columns. It currently excludes raw evidence, timestamps, and AI interpretation.
+columns. It currently excludes full raw scan evidence and timestamps.
+
+With `--ai`, the AI result is appended to the saved report, including actual
+retrieved source titles/URLs, research notes, and optional local advisory
+candidates. Interpretation is visibly separate from observations and is generated
+once for both console and Markdown. AI timeouts or missing configuration produce
+an availability message without invalidating measurements. Without `--ai`, no
+provider request is made and the report says interpretation was not requested.
+The measured section remains saved if AI fails or the process is interrupted.
+Appending errors retain the measured section, are reported, and stop later targets;
+an interrupted or failed append can leave incomplete AI text.
 
 Existing files are never overwritten. Invalid option syntax exits 2. A missing
 or invalid directory is rejected before scanning with exit 1. Saving errors also

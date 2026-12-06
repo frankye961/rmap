@@ -2,6 +2,7 @@
 
 mod ai;
 pub mod assessment;
+pub mod assessment_ai;
 mod branding;
 mod constants;
 mod measured;

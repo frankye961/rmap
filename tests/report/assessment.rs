@@ -67,20 +67,26 @@ fn uncertain_or_unfiltered_observations_do_not_establish_open_ports() {
 }
 
 #[test]
-fn results_table_keeps_non_open_observations_in_collected_order() {
+fn results_table_shows_all_open_ports_in_collected_order_without_closed_or_uncertain_rows() {
     let report = render_summary(
         ScanMode::Tcp,
-        &[PortStatus::Closed, PortStatus::Open, PortStatus::Filtered],
+        &[
+            PortStatus::Closed,
+            PortStatus::Open,
+            PortStatus::Filtered,
+            PortStatus::Open,
+        ],
     );
 
     let (_, results) = report.split_once("## Results\n\n").unwrap();
-    assert!(results.starts_with(
+    assert!(results.contains(
         "| Port | Transport | Observed state | Identified service |\n\
          | --- | --- | --- | --- |\n\
-         | 1 | TCP | closed | Not identified |\n\
          | 2 | TCP | open | Not identified |\n\
-         | 3 | TCP | filtered | Not identified |\n"
+         | 4 | TCP | open | Not identified |\n"
     ));
+    assert!(!results.contains("| 1 |"));
+    assert!(!results.contains("| 3 |"));
     assert_eq!(report.matches("| Port | Transport |").count(), 1);
 }
 
@@ -106,7 +112,7 @@ fn table_uses_response_identity_and_never_promotes_a_port_hint() {
 }
 
 #[test]
-fn raw_tcp_modes_keep_tcp_transport_and_uncertain_states_in_the_table() {
+fn raw_modes_never_promote_uncertainty_to_a_displayed_open_port() {
     for (method, status, label) in [
         (ScanMode::Syn, PortStatus::Open, "open"),
         (ScanMode::Ack, PortStatus::Unfiltered, "unfiltered"),
@@ -124,9 +130,13 @@ fn raw_tcp_modes_keep_tcp_transport_and_uncertain_states_in_the_table() {
         } else {
             "TCP"
         };
-        assert!(report.contains(&format!("| 443 | {transport} | {label} | Not identified |")));
-        assert!(report.contains("not proof of filtering"));
-        assert!(report.contains("does not establish an open port"));
+        if status == PortStatus::Open {
+            assert!(report.contains(&format!("| 443 | {transport} | {label} | Not identified |")));
+        } else {
+            assert!(!report.contains("| 443 |"));
+            assert!(report.contains("No confirmed-open ports were observed"));
+            assert!(report.contains("does not establish that all tested ports are closed"));
+        }
     }
 }
 

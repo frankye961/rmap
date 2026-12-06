@@ -3,7 +3,7 @@
 use crate::model::assessment::{AssessmentSettings, TargetAssessment};
 use crate::model::{PortStatus, ScanResult};
 
-/// Assemble a Markdown report from borrowed assessment data without filtering observations.
+/// Summarize all observations, displaying only confirmed-open ports in the result table.
 pub fn render_target_assessment(
     run_id: &str,
     tool_version: &str,
@@ -71,12 +71,27 @@ fn render_results(_results: &[ScanResult]) -> String {
         _report.push_str("No port observations were recorded.\n");
         return _report;
     }
+    if !_results
+        .iter()
+        .any(|result| result.status == PortStatus::Open)
+    {
+        _report.push_str(
+            "No confirmed-open ports were observed. This does not establish that \
+             all tested ports are closed; other states remain in the assessment record.\n",
+        );
+        return _report;
+    }
 
+    _report
+        .push_str("Only confirmed-open ports are shown; summary counts include every probe.\n\n");
     _report.push_str(
         "| Port | Transport | Observed state | Identified service |\n\
          | --- | --- | --- | --- |\n",
     );
-    for _result in _results {
+    for _result in _results
+        .iter()
+        .filter(|result| result.status == PortStatus::Open)
+    {
         _report.push_str(&render_result_row(_result));
     }
     _report.push_str(
@@ -105,7 +120,7 @@ fn render_result_row(_result: &ScanResult) -> String {
     )
 }
 
-fn escape_table_cell(_text: &str) -> String {
+pub(super) fn escape_table_cell(_text: &str) -> String {
     let mut _escaped = String::new();
     for _character in _text.chars() {
         match _character {

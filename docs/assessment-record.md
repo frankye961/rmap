@@ -99,7 +99,8 @@ interrupted write can leave incomplete output; crash recovery is not implemented
 - `assessment/mod.rs`: initialize records, store target results before propagating
   a scan-level error, propagate callback errors, and mark completion at the boundaries above.
 - `assessment/export.rs`: create new files, write Markdown, and clean up detected partial writes.
-- `report/assessment.rs`: render metadata, scan settings, counts, and all observed port rows.
+- `report/assessment.rs`: summarize all observations and render confirmed-open port rows.
+- `report/assessment_ai.rs`: render separate AI interpretation, sources, and availability state.
 - `main.rs`: provide the existing scanner, progress, reporting, and optional AI
   callbacks. The assessment settings drive method, target scope, ports, timeout,
   and requested concurrency; display filtering remains a presentation choice.
@@ -153,17 +154,25 @@ saved. Failed and unattempted targets are not exported as fabricated results.
 
 Contents currently include run ID, tool version, target, method, timeout in
 milliseconds, requested/effective worker limits, summary counts, and a table
-of port, transport, observed state, and identified service. Every collected row
-is included, irrespective of console filtering. Port hints never become observed
+of port, transport, observed state, and identified service. Only confirmed-open
+ports appear in the table, including those with no identified service; counts
+use every observation. Filtering does not remove evidence from memory. Port hints never become observed
 service identities. ACK `unfiltered` is not counted as open, and UDP/FIN silence
 retains `open|filtered` uncertainty. Unknown identities are clearly labeled.
 An open port alone does not establish a vulnerability.
 
 The report currently excludes timestamps, full target scope, raw banners,
 request/reply bytes, structured HTTP/RPC evidence, per-port error details and
-timings, and AI interpretation. These remain in memory where available; the
-Markdown file cannot recreate the complete assessment. AI conclusions remain
-separate from measurements, and no new AI probing or attack execution is added.
+timings. These remain in memory where available; the Markdown file cannot
+recreate the complete assessment. With `--ai`, a separate interpretation section
+is appended after the measured report is saved and before the next target starts.
+The same AI result supplies both console and Markdown without duplicate provider
+requests. Actual retrieved sources, research notes, and local advisory candidates
+are included. AI failure produces an unavailable status and leaves measurements
+intact; when disabled, the report states that AI was not requested. An interrupted
+or failed append can leave incomplete interpretation text, while the initial
+measured section remains. AI conclusions remain separate from observations;
+no new AI probing or attack execution is added.
 
 Existing files are never overwritten. Detected write failures close the file and
 attempt to remove incomplete output; cleanup failure is included in the error.

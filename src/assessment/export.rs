@@ -19,6 +19,22 @@ pub fn save_target_report(
     Ok(_path)
 }
 
+/// Append interpretation without replacing the measured report if AI or appending fails.
+pub fn append_report_section(_path: &Path, _markdown: &str) -> Result<(), String> {
+    let mut _file = OpenOptions::new()
+        .append(true)
+        .open(_path)
+        .map_err(|error| {
+            format!(
+                "Cannot open report '{}' for appending: {error}",
+                _path.display()
+            )
+        })?;
+    _file
+        .write_all(_markdown.as_bytes())
+        .map_err(|error| format!("Cannot append to report '{}': {error}", _path.display()))
+}
+
 /// Close the newly created file before cleanup, including on platforms that forbid unlinking it open.
 fn write_report(
     _path: &Path,
