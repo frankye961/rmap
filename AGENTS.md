@@ -98,6 +98,32 @@ impact, and mitigations for authorized defensive assessment. Do not invent a
 percentage chance of compromise. Active/disruptive testing is not authorized by
 the project's general direction; implement/run it only for an explicitly scoped task.
 
+## Planned Python assessment tools
+
+The owner wants a separate repository of personally written Python assessment
+scripts that rmap can use manually or expose to the model as registered tools.
+Keep Rust as the coordinator; this does not imply moving AI orchestration into
+a Python service or replacing the scanner.
+
+The proposed starting design is a locally installed, pinned repository revision,
+per-tool manifests, structured JSON input/output over stdin/stdout, and diagnostic
+messages on stderr. Manual and model-requested calls should share the same Rust
+runner, validation, time/output limits, and evidence recording. The model selects
+registered tool identifiers and validated arguments, not arbitrary shell commands
+or script paths. Preserve script identity/version and distinguish observations
+from interpretation in recorded results.
+
+Treat the first scripts as trusted owner-written code. Validating their arguments
+does not enforce where arbitrary Python code can connect; stronger enforcement
+would require process/network isolation. MCP is an optional later interoperability
+adapter, not an execution sandbox. First prove one manually invoked tool, such as
+reviewing HTTP evidence already collected by rmap, before model integration.
+
+This is a future direction, not implemented functionality or authorization to
+create a scripts repository, install/run tools, or add MCP dependencies now.
+Continue the native bounded-probe contract and its validation first. See
+[bounded active assessment](docs/active-assessment.md).
+
 ## Source map and tests
 
 - `src/main.rs`: CLI orchestration, scan dispatch, target reporting, optional AI.

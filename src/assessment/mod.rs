@@ -1,4 +1,5 @@
 pub mod export;
+pub mod validation;
 
 use crate::cli::CliConfig;
 use crate::mapper::assessment::map_assessment_settings;
