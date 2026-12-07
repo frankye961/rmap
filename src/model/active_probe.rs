@@ -6,7 +6,10 @@ use std::time::Duration;
 
 /// A fixed operation supported by the future executor, not an arbitrary command or payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(dead_code, reason = "Awaiting bounded probe validation and execution")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Awaiting bounded probe execution")
+)]
 pub enum ProbeKind {
     /// Plain HTTP HEAD on `/` over TCP; HTTPS is not implied by the destination port.
     HttpHead,
@@ -38,4 +41,16 @@ pub enum ProbeOutcome {
         /// Reuse existing HTTP metadata and identity; an error does not imply a closed port.
         result: Result<HttpProbeResult, String>,
     },
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Probe budget initialization is a pending learning step"
+    )
+)]
+pub struct ProbeBudget {
+    pub max_actions: usize,
+    pub action_used: usize,
 }

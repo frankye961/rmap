@@ -4,7 +4,7 @@
 
 rmap is a Rust networking and cybersecurity learning/research project, inspired
 by Nmap and evolving toward an AI-assisted **defensive assessment harness**.
-The repository is `https://github.com/frankye961/rmap.git`. Keep the scanner and
+The repository is `https://github.com/rmap-security/rmap.git`. Keep the scanner and
 the harness in this application; do not introduce a Python service, workspace
 split, database, dashboard, or distributed agents without an explicit task.
 
@@ -92,6 +92,11 @@ The assistant normally handles requested boilerplate, wiring, tests, and docs.
 - Markdown is not a lossless export. Timestamps/full raw evidence export, import,
   multi-position policy evaluation, remediation comparison, OS fingerprinting,
   and model-directed bounded probes remain later work unless current code proves otherwise.
+- Native probe contracts and base scope/open-TCP eligibility checks exist in
+  `model/active_probe.rs` and `assessment/validation.rs`. They are not wired into
+  an executor, active CLI mode, or the model. A tested action-budget reservation
+  helper exists in `assessment/budget.rs`; session initialization, budget wiring,
+  repeated-probe prevention, and deadlines remain pending before execution.
 
 Future AI work should explain potential attack categories, prerequisites, evidence,
 impact, and mitigations for authorized defensive assessment. Do not invent a
@@ -100,8 +105,10 @@ the project's general direction; implement/run it only for an explicitly scoped 
 
 ## Planned Python assessment tools
 
-The owner wants a separate repository of personally written Python assessment
-scripts that rmap can use manually or expose to the model as registered tools.
+The Python-tool repository is `https://github.com/rmap-security/rmap-tools`.
+It currently contains documentation and interface examples, not executable tools.
+The owner wants personally written Python assessment scripts that rmap can use
+manually or expose to the model as registered tools.
 Keep Rust as the coordinator; this does not imply moving AI orchestration into
 a Python service or replacing the scanner.
 
@@ -119,8 +126,8 @@ would require process/network isolation. MCP is an optional later interoperabili
 adapter, not an execution sandbox. First prove one manually invoked tool, such as
 reviewing HTTP evidence already collected by rmap, before model integration.
 
-This is a future direction, not implemented functionality or authorization to
-create a scripts repository, install/run tools, or add MCP dependencies now.
+The script integration is a future direction, not implemented functionality or
+authorization to install/run tools or add MCP dependencies now.
 Continue the native bounded-probe contract and its validation first. See
 [bounded active assessment](docs/active-assessment.md).
 

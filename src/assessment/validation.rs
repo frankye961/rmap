@@ -1,14 +1,16 @@
-//! Deterministic eligibility checks for proposed probes; no execution or model calls.
-
-use crate::model::active_probe::ProbeRequest;
+use crate::model::active_probe::{ProbeKind, ProbeRequest};
 use crate::model::assessment::{AssessmentSettings, TargetAssessment};
+use crate::model::{PortStatus, ScanMode};
 
 /// Check explicit opt-in, requested scope, and completed open-TCP evidence without changing them.
 /// Active-mode permission comes from trusted application settings, not the model or `--ai` alone.
-/// Validation is not implemented yet; action budgets and repeat prevention are later steps.
-#[expect(
-    dead_code,
-    reason = "Bounded probe validation is a pending learning step"
+/// Passing these base checks does not reserve a budget or prevent repeated actions.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Bounded probe validation is not wired into execution yet"
+    )
 )]
 pub fn validate_probe_request(
     _request: &ProbeRequest,
@@ -16,5 +18,63 @@ pub fn validate_probe_request(
     _target: &TargetAssessment,
     _active_enabled: bool,
 ) -> Result<(), String> {
-    Err("Bounded probe request validation is not implemented yet".into())
+    if !_active_enabled {
+        return Err("Active probing disabled".to_string());
+    }
+    validate_scope(_request, _settings)?;
+    validate_target(_request, _target)?;
+    match _request.kind {
+        ProbeKind::HttpHead => validate_http_head_evidence(_request, _settings, _target),
+    }
 }
+
+fn validate_scope(_request: &ProbeRequest, _settings: &AssessmentSettings) -> Result<(), String> {
+    if !_settings.target_scope.contains(_request.endpoint.ip()) {
+        return Err("Requested IP is outside the selected target scope".into());
+    }
+    let _port = _request.endpoint.port();
+    if _port == 0 {
+        return Err("Requested port must be greater than zero".into());
+    }
+    if !_settings.ports.contains(&_port) {
+        return Err("Requested port is outside the selected port scope".into());
+    }
+    Ok(())
+}
+
+fn validate_target(_request: &ProbeRequest, _target: &TargetAssessment) -> Result<(), String> {
+    if _target.target != *_request.endpoint.ip() {
+        return Err("Target assessment does not match the requested IP".into());
+    }
+    if _target.finished_at.is_none() {
+        return Err("Target scan has not finished".into());
+    }
+    if _target.error.is_some() {
+        return Err("Target scan failed; partial observations do not qualify for probing".into());
+    }
+    Ok(())
+}
+
+fn validate_http_head_evidence(
+    _request: &ProbeRequest,
+    _settings: &AssessmentSettings,
+    _target: &TargetAssessment,
+) -> Result<(), String> {
+    if !matches!(_settings.method, ScanMode::Tcp | ScanMode::Syn) {
+        return Err("HTTP HEAD requires confirmed-open TCP connect or SYN evidence".into());
+    }
+    let _open = _target.results.iter().any(|result| {
+        result.port == _request.endpoint.port()
+            && result.transport == ScanMode::Tcp
+            && result.method == _settings.method
+            && result.status == PortStatus::Open
+    });
+    if !_open {
+        return Err("No matching confirmed-open TCP observation for the requested port".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../../tests/assessment/validation.rs"]
+mod tests;
