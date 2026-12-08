@@ -2,7 +2,6 @@
 
 use rig::completion::{CompletionError, Prompt, PromptError};
 use rig::prelude::*;
-use rig::providers::deepseek;
 
 use super::constants::{MAX_TOKENS, MAX_TURNS, TEMPERATURE};
 use super::prompt::{build_prompt, instructions};
@@ -12,6 +11,22 @@ use crate::model::{AiAnalysis, ScanResult};
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn analyze(config: &AiConfig, results: &[ScanResult]) -> Result<AiAnalysis, String> {
+    analyze_async(config, results, None).await
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn analyze_assessment(
+    config: &AiConfig,
+    target: &crate::model::assessment::TargetAssessment,
+) -> Result<AiAnalysis, String> {
+    analyze_async(config, &target.results, Some(target)).await
+}
+
+async fn analyze_async(
+    config: &AiConfig,
+    results: &[ScanResult],
+    target: Option<&crate::model::assessment::TargetAssessment>,
+) -> Result<AiAnalysis, String> {
     let (candidates, local_notice) = match retrieval::retrieve(config.cve_file.as_deref(), results)
     {
         Ok(candidates) => (candidates, None),
@@ -21,6 +36,9 @@ pub async fn analyze(config: &AiConfig, results: &[ScanResult]) -> Result<AiAnal
         ),
     };
     let mut prompt = build_prompt(results, &candidates);
+    if let Some(target) = target {
+        prompt.push_str(&super::probes::evidence_context(target));
+    }
     prompt.push_str(if config.search_api_key.is_some() {
         "\nLive web search is configured. Use search_web for CVE research and Exploit-DB references before answering.\n"
     } else {
@@ -28,13 +46,7 @@ pub async fn analyze(config: &AiConfig, results: &[ScanResult]) -> Result<AiAnal
     });
     let web_search = super::web::WebSearch::new(config.search_api_key.clone(), config.timeout)?;
 
-    let mut builder = deepseek::Client::builder().api_key(config.api_key.clone());
-    if let Some(base_url) = &config.base_url {
-        builder = builder.base_url(base_url);
-    }
-    let client = builder
-        .build()
-        .map_err(|_| "Could not initialize DeepSeek client".to_string())?;
+    let client = super::client::connect(config)?;
     let agent = client
         .agent(config.model.clone())
         .preamble(&instructions())
@@ -66,7 +78,7 @@ pub async fn analyze(config: &AiConfig, results: &[ScanResult]) -> Result<AiAnal
     })
 }
 
-fn describe_ai_error(error: &PromptError) -> String {
+pub(super) fn describe_ai_error(error: &PromptError) -> String {
     if let Some(status) = error.provider_response_status() {
         let explanation = match status.as_u16() {
             400 | 422 => {

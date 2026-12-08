@@ -2,6 +2,61 @@ use super::{CliConfig, parse_cli};
 use crate::model::ScanMode;
 
 #[test]
+fn active_probing_is_explicit_requires_ai_and_confirmed_tcp_methods() {
+    assert!(parse_cli(&arguments(&["--ai"])).unwrap().active.is_none());
+    for mode in ["--tcp", "--syn"] {
+        let config = parse_cli(&arguments(&[mode, "--ai", "--active"])).unwrap();
+        assert_eq!(
+            config.active.unwrap().max_actions,
+            crate::settings::DEFAULT_ACTIVE_MAX_PROBES
+        );
+    }
+    for flags in [
+        vec!["--active"],
+        vec!["--ai", "--active", "--udp"],
+        vec!["--ai", "--active", "--ack"],
+        vec!["--ai", "--active", "--fin"],
+        vec!["--ai", "--active", "--active"],
+        vec!["--active-max-probes", "1"],
+        vec!["--active-timeout-ms", "1"],
+    ] {
+        assert!(parse_cli(&arguments(&flags)).is_err(), "{flags:?}");
+    }
+}
+
+#[test]
+fn active_limits_validate_bounds_missing_values_and_duplicates() {
+    for (flag, values) in [
+        (
+            "--active-max-probes",
+            vec!["0", "65536", "-1", "abc", "--ai"],
+        ),
+        (
+            "--active-timeout-ms",
+            vec!["0", "3600001", "-1", "abc", "18446744073709551616"],
+        ),
+    ] {
+        for value in values {
+            assert!(parse_cli(&arguments(&["--ai", "--active", flag, value])).is_err());
+        }
+        assert!(parse_cli(&arguments(&["--ai", "--active", flag])).is_err());
+        assert!(parse_cli(&arguments(&["--ai", "--active", flag, "1", flag, "2"])).is_err());
+    }
+    let config = parse_cli(&arguments(&[
+        "--ai",
+        "--active",
+        "--active-max-probes",
+        "65535",
+        "--active-timeout-ms",
+        "3600000",
+    ]))
+    .unwrap();
+    assert_eq!(config.active.unwrap().max_actions, 65535);
+    assert!(super::usage().contains("--ai alone remains interpretation-only"));
+    assert!(super::usage().contains("[--active] [--active-max-probes N] [--active-timeout-ms MS]"));
+}
+
+#[test]
 fn markdown_report_directory_is_opt_in_and_does_not_change_scan_settings() {
     let normal = parse_cli(&arguments(&[])).unwrap();
     assert!(normal.report_dir.is_none());

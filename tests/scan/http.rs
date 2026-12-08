@@ -1,5 +1,7 @@
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::cell::Cell;
+use std::future::{pending, ready};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::time::{Duration, Instant};
 
 use reqwest::{
     Method, StatusCode, Version,
@@ -8,10 +10,128 @@ use reqwest::{
 
 use super::constants::{MAX_HEADER_BYTES, MAX_HEADERS};
 use super::{
-    client, head_request, is_http_candidate, is_https_candidate, probe_request,
-    response_information, response_result, server_observation,
+    client, execute_http_head, execute_http_head_with, head_request, is_http_candidate,
+    is_https_candidate, probe_request, response_information, response_result, server_observation,
 };
 use crate::model::ScanMode;
+use crate::model::http::HttpProbeResult;
+
+#[tokio::test]
+async fn expired_http_executor_deadlines_are_rejected_before_execution() {
+    let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 21), 9000);
+    let now = Instant::now();
+    for deadline in [now, now - Duration::from_secs(1)] {
+        let error = execute_http_head(target, deadline).await.unwrap_err();
+        assert_eq!(error, "HTTP probe deadline reached");
+    }
+}
+
+#[tokio::test]
+async fn expired_http_deadline_does_not_invoke_the_exchange() {
+    let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 21), 9000);
+    let error = execute_http_head_with(
+        target,
+        Instant::now(),
+        |_, _| -> std::future::Ready<Result<HttpProbeResult, reqwest::Error>> {
+            panic!("An expired request must never invoke the exchange")
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, "HTTP probe deadline reached");
+}
+
+#[tokio::test]
+async fn bounded_head_uses_plain_http_on_arbitrary_ports_and_retains_non_success_statuses() {
+    for (port, status) in [
+        (443, StatusCode::MOVED_PERMANENTLY),
+        (9000, StatusCode::METHOD_NOT_ALLOWED),
+    ] {
+        let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 21), port);
+        let calls = Cell::new(0);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let result = execute_http_head_with(target, deadline, |_, request| {
+            calls.set(calls.get() + 1);
+            assert_eq!(request.method(), Method::HEAD);
+            assert_eq!(request.url().scheme(), "http");
+            assert_eq!(request.url().host_str(), Some("192.0.2.21"));
+            assert_eq!(request.url().port_or_known_default(), Some(port));
+            assert_eq!(request.url().path(), "/");
+            assert!(request.url().query().is_none());
+            assert!(request.body().is_none());
+            let mut headers = HeaderMap::new();
+            headers.insert(SERVER, HeaderValue::from_static("Apache/2.4.68"));
+            // Simulated completed exchange, not a received network response.
+            ready(Ok(response_result(
+                Version::HTTP_11,
+                status,
+                &headers,
+                false,
+            )))
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert!(!result.response.is_https);
+        assert_eq!(result.response.status, status.as_u16());
+        assert_eq!(result.response.headers[0].value, b"Apache/2.4.68");
+        assert_eq!(result.information.service.as_deref(), Some("http"));
+        assert_eq!(result.information.product.as_deref(), Some("Apache"));
+    }
+}
+
+#[tokio::test]
+async fn bounded_head_preserves_http_failures_separately_from_session_expiry() {
+    let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 21), 9000);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let fixture_error = client(Duration::from_secs(1))
+        .unwrap()
+        .head("http://[invalid")
+        .build()
+        .unwrap_err();
+    let expected = format!("HTTP HEAD request failed: {fixture_error}");
+    let calls = Cell::new(0);
+    let error = execute_http_head_with(target, deadline, |_, _| {
+        calls.set(calls.get() + 1);
+        ready(Err(fixture_error))
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(calls.get(), 1);
+    assert_eq!(error, expected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn session_deadline_cancels_an_exchange_that_never_completes() {
+    struct DropFlag<'a>(&'a Cell<bool>);
+
+    impl Drop for DropFlag<'_> {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 21), 9000);
+    let calls = Cell::new(0);
+    let dropped = Cell::new(false);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let operation = execute_http_head_with(target, deadline, |_, _| {
+        calls.set(calls.get() + 1);
+        let flag = DropFlag(&dropped);
+        async move {
+            let _guard = flag;
+            pending::<Result<HttpProbeResult, reqwest::Error>>().await
+        }
+    });
+    let error = tokio::time::timeout(Duration::from_secs(120), operation)
+        .await
+        .expect("The original session deadline must bound a pending exchange")
+        .unwrap_err();
+    assert_eq!(error, "HTTP probe deadline reached");
+    assert_eq!(calls.get(), 1);
+    assert!(dropped.get(), "Timed-out exchanges must be dropped");
+    assert!(tokio::time::Instant::now() >= tokio::time::Instant::from_std(deadline));
+}
 
 #[test]
 fn selects_the_supported_plain_http_candidate_ports() {

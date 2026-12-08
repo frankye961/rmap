@@ -1,5 +1,8 @@
+pub mod active;
 pub mod budget;
+pub mod execution;
 pub mod export;
+pub mod session;
 pub mod validation;
 
 use crate::cli::CliConfig;
@@ -35,6 +38,8 @@ pub fn start_target_assessment(_target: Ipv4Addr) -> TargetAssessment {
         finished_at: None,
         effective_concurrency: None,
         results: Vec::new(),
+        probe_outcomes: Vec::new(),
+        active_coverage: None,
         error: None,
     }
 }
@@ -42,7 +47,22 @@ pub fn start_target_assessment(_target: Ipv4Addr) -> TargetAssessment {
 /// Retain each attempt before propagating a scan or reporting error. Callbacks borrow stored data.
 pub fn capture_targets(
     record: &mut AssessmentRecord,
+    scan: impl FnMut(Ipv4Addr, &AssessmentSettings) -> ScanOutcome,
+    on_target: impl FnMut(&AssessmentRecord, &TargetAssessment) -> Result<(), String>,
+) -> Result<(), String> {
+    capture_targets_with_processing(record, scan, |_, _, _, _| Ok(()), on_target)
+}
+
+/// Process the stored target through disjoint metadata borrows before the existing presentation callback.
+pub fn capture_targets_with_processing(
+    record: &mut AssessmentRecord,
     mut scan: impl FnMut(Ipv4Addr, &AssessmentSettings) -> ScanOutcome,
+    mut process: impl FnMut(
+        &str,
+        &str,
+        &AssessmentSettings,
+        &mut TargetAssessment,
+    ) -> Result<(), String>,
     mut on_target: impl FnMut(&AssessmentRecord, &TargetAssessment) -> Result<(), String>,
 ) -> Result<(), String> {
     if record.finished_at.is_some() || !record.targets.is_empty() {
@@ -58,7 +78,13 @@ pub fn capture_targets(
         if let Some(error) = &stored.error {
             return Err(error.clone());
         }
-        on_target(record, stored)?;
+        process(
+            &record.run_id,
+            &record.tool_version,
+            &record.settings,
+            &mut record.targets[index],
+        )?;
+        on_target(record, &record.targets[index])?;
     }
     record.finished_at = Some(SystemTime::now());
     Ok(())
@@ -88,3 +114,7 @@ mod tests;
 #[cfg(test)]
 #[path = "../../tests/assessment/capture.rs"]
 mod capture_tests;
+
+#[cfg(test)]
+#[path = "../../tests/assessment/probe_fixture.rs"]
+pub(crate) mod probe_test_support;

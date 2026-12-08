@@ -15,6 +15,22 @@ When asked only to define functions, add signatures, necessary imports, module
 declarations, and clearly unfinished compiling bodies; do not fill in core logic.
 The assistant normally handles requested boilerplate, wiring, tests, and docs.
 
+Before each implementation step, explain the objective, why it is next in the
+current milestone, the proposed design and relevant tradeoffs, the files/scope
+to change, and how the result will be verified. Give concise design reasoning
+in plain language so the owner can assess the direction before code changes.
+Distinguish assistant-handled boilerplate from core logic the owner will write.
+This explanation does not authorize extra implementation beyond the request.
+
+Current priority: finish the native bounded active-probing workflow before
+building MCP integration, a Python script runner, or external-tool loading.
+Start with the agreed HTTP HEAD operation and complete its lifecycle: explicit
+opt-in, eligibility checks, duplicate prevention, budget/deadline enforcement,
+execution, evidence recording, bounded AI feedback, and reporting. Verify it
+before expanding the architecture. Contracts and guardrails alone do not mean
+active probing is complete. Existing tool-repository scaffolding stays intact;
+further tooling work is deferred unless the owner explicitly changes priorities.
+
 - Implement only the explicitly requested task; preserve unrelated user edits.
 - Prefer simple functions, structs, and enums. Each function should have one
   coherent responsibility; avoid unnecessary layers or tiny wrapper functions.
@@ -76,8 +92,9 @@ The assistant normally handles requested boilerplate, wiring, tests, and docs.
   not prove filtering. UDP/FIN silence is open-or-filtered. ACK resets mean
   unfiltered, not open or closed. Local failures remain undetermined.
 - Optional Rig/DeepSeek interpretation and bounded Brave web research use existing
-  configuration. Only `--ai` enables them. AI currently interprets completed scan
-  evidence; it does not actively probe or execute attacks. Service/version/CVE
+  configuration. `--ai` alone interprets completed scan evidence. `--ai --active`
+  additionally requests bounded model plans and native plain HTTP HEAD execution
+  for observed-open TCP endpoints; it does not execute attacks. Service/version/CVE
   matches are hypotheses for verification, not proven exploitability.
 - Assessment records retain run ID/version, wall-clock timestamps, resolved scope,
   settings, actual worker limits, observations, and partial target failures.
@@ -91,12 +108,44 @@ The assistant normally handles requested boilerplate, wiring, tests, and docs.
   after displaying measured results. Failed/unattempted targets produce no report.
 - Markdown is not a lossless export. Timestamps/full raw evidence export, import,
   multi-position policy evaluation, remediation comparison, OS fingerprinting,
-  and model-directed bounded probes remain later work unless current code proves otherwise.
+  and richer protocol-specific model-directed probes remain later work.
 - Native probe contracts and base scope/open-TCP eligibility checks exist in
-  `model/active_probe.rs` and `assessment/validation.rs`. They are not wired into
-  an executor, active CLI mode, or the model. A tested action-budget reservation
-  helper exists in `assessment/budget.rs`; session initialization, budget wiring,
-  repeated-probe prevention, and deadlines remain pending before execution.
+  `model/active_probe.rs` and `assessment/validation.rs`. `assessment/execution.rs`
+  reserves requests before invoking the HTTP executor, appends each completed
+  `Rejected` or `Attempted` outcome to `TargetAssessment.probe_outcomes`, and returns
+  a borrow of the stored record. Original scan observations stay unchanged.
+  `report/probes.rs` provides separate console and Markdown sections, summaries,
+  and escaped untrusted text; empty histories add no output. Target presentation
+  and Markdown saving include these sections when populated. `assessment/active.rs`
+  connects this coordinator to `--ai --active` and `ai/probes.rs`, with strict JSON
+  model proposals in batches of at most 16. `assessment/session.rs` initializes
+  per-target limits and reserves eligible operations using the existing budget
+  helper, duplicate history, and a fixed monotonic deadline. Rejections leave
+  state unchanged. Completed plain-HTTP HEAD evidence also prevents a repeat;
+  failed automatic probes lack structured attempt history. The standalone plain
+  HTTP HEAD executor in `scan/http.rs` enforces the same deadline, disables
+  proxies/redirects/automatic protocol retries, and reuses bounded response capture.
+  Execution failure or cancellation never refunds reservations. Cancellation
+  returns no completed outcome; a future caller must retain interruption context.
+  Executor/coordinator tests use injected exchanges, not live HTTP. See
+  `docs/active-assessment.md`.
+
+The owner requires accounting for every observed-open TCP port, including identified
+services. `TargetAssessment.active_coverage` records reused HTTP/HTTPS HEAD evidence,
+attempts, and visible gaps/incomplete execution. Remaining endpoints must each appear
+exactly once in their bounded AI batch; do not silently omit ports or restrict work
+to unidentified services. `--active-max-probes` defaults to 64 and
+`--active-timeout-ms` to 60000 per target; `--timeout-ms` also caps each probe. Action
+and time limits are never silently raised to satisfy coverage. Missing AI plans,
+invalid batches, and exhausted limits remain explicit unattempted coverage.
+HTTP HEAD cannot assess arbitrary services, and coverage never means safety.
+The measured Markdown file is saved before planning; active sections are appended
+before final AI interpretation. Active failures keep scan observations intact.
+The final model context discloses totals and any omitted per-port detail. The
+interpretation stage has no native probe tool or unbounded feedback loop.
+Code-level CLI/AI wiring is authorized; live scans and provider calls are still not
+authorized merely to validate implementation. Dev-only Tokio test-util enables
+virtual-clock timeout tests without adding a runtime dependency.
 
 Future AI work should explain potential attack categories, prerequisites, evidence,
 impact, and mitigations for authorized defensive assessment. Do not invent a

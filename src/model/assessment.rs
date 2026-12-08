@@ -1,5 +1,6 @@
 //! In-memory assessment context, target executions, and unchanged measurements.
 
+use super::active_probe::{ActiveCoverage, ProbeOutcome};
 use super::{ScanMode, ScanResult};
 use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
@@ -47,6 +48,9 @@ pub struct TargetAssessment {
     /// The selected worker limit, not a measured peak; None if budgeting was not completed.
     pub effective_concurrency: Option<usize>,
     pub results: Vec<ScanResult>,
+    /// Ordered follow-up outcomes, separate from the original scan measurements.
+    pub probe_outcomes: Vec<ProbeOutcome>,
+    pub active_coverage: Option<ActiveCoverage>,
     /// A target-level scan failure; per-port failures remain inside their ScanResult.
     pub error: Option<String>,
 }

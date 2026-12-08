@@ -6,6 +6,8 @@ use std::time::Duration;
 use crate::model::{ScanFailure, ScanMode, ScanOutcome, ScanResult};
 use crate::settings::MAX_CONCURRENCY;
 
+pub(crate) use http::execute_http_head;
+
 mod ack;
 mod fin;
 mod http;

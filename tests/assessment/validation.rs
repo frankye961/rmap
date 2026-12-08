@@ -1,8 +1,10 @@
 //! Eligibility decision-table fixtures; no probes, sockets, model calls, or environment configuration.
 
 use super::validate_probe_request;
+use crate::mapper::service_information::{apply_service_information, map_tcp_service};
 use crate::model::active_probe::{ProbeKind, ProbeRequest};
 use crate::model::assessment::{AssessmentSettings, TargetAssessment};
+use crate::model::http::HttpResponseEvidence;
 use crate::model::{PortStatus, ScanMode, ScanResult};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, SystemTime};
@@ -33,6 +35,8 @@ fn fixture() -> (ProbeRequest, AssessmentSettings, TargetAssessment) {
             Duration::ZERO,
         )],
         error: None,
+        probe_outcomes: Vec::new(),
+        active_coverage: None,
     };
     (request, settings, target)
 }
@@ -58,6 +62,21 @@ fn base_checks_accept_confirmed_open_tcp_and_syn_without_requiring_identificatio
         assert!(target.results[0].service.is_none());
         assert!(validate_probe_request(&request, &settings, &target, true).is_ok());
         assert_eq!(target.results[0].status, PortStatus::Open);
+    }
+}
+
+#[test]
+fn known_service_identity_does_not_exclude_an_otherwise_eligible_open_tcp_port() {
+    for service in ["ssh", "ftp", "smtp", "http", "https"] {
+        let (request, settings, mut target) = fixture();
+        apply_service_information(
+            &mut target.results[0],
+            map_tcp_service(service, None, None, None),
+        );
+        assert!(
+            validate_probe_request(&request, &settings, &target, true).is_ok(),
+            "An existing {service} identity must not alone exclude an eligible port"
+        );
     }
 }
 
@@ -157,5 +176,41 @@ fn udp_ack_and_fin_do_not_establish_open_tcp_evidence_even_if_state_is_inconsist
         target.results[0] = ScanResult::new(9000, method, PortStatus::Open, Duration::ZERO);
         let error = validate_probe_request(&request, &settings, &target, true).unwrap_err();
         assert!(error.contains("TCP connect or SYN evidence"));
+    }
+}
+
+#[test]
+fn a_completed_plain_head_response_prevents_repeating_the_operation() {
+    let (request, settings, mut target) = fixture();
+    // Check every matching observation, not just the first one.
+    let mut completed = ScanResult::new(9000, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    completed.http_response = Some(http_response(false));
+    target.results.push(completed);
+    assert!(
+        validate_probe_request(&request, &settings, &target, true)
+            .unwrap_err()
+            .contains("already recorded")
+    );
+    assert_eq!(target.results.len(), 2);
+    assert!(target.results[1].http_response.is_some());
+}
+
+#[test]
+fn https_and_another_ports_http_evidence_do_not_count_as_the_same_operation() {
+    let (request, settings, mut target) = fixture();
+    target.results[0].http_response = Some(http_response(true));
+    let mut other = ScanResult::new(22, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
+    other.http_response = Some(http_response(false));
+    target.results.push(other);
+    assert!(validate_probe_request(&request, &settings, &target, true).is_ok());
+}
+
+fn http_response(is_https: bool) -> HttpResponseEvidence {
+    HttpResponseEvidence {
+        is_https,
+        version: "HTTP/1.1".into(),
+        status: 200,
+        headers: Vec::new(),
+        headers_truncated: false,
     }
 }

@@ -25,6 +25,8 @@ fn render_summary(method: ScanMode, statuses: &[PortStatus]) -> String {
             .map(|(port, &status)| ScanResult::new(port, method, status, Duration::ZERO))
             .collect(),
         error: None,
+        probe_outcomes: Vec::new(),
+        active_coverage: None,
     };
     render_target_assessment("fixture-run", "test-version", &settings, &target)
 }

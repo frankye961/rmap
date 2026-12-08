@@ -62,6 +62,7 @@ fn starting_one_target_keeps_the_other_requested_target_unexecuted() {
     assert!(target.finished_at.is_none());
     assert!(target.effective_concurrency.is_none());
     assert!(target.results.is_empty());
+    assert!(target.probe_outcomes.is_empty());
     assert!(target.error.is_none());
     assert!(record.finished_at.is_none());
 }

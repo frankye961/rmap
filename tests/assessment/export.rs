@@ -34,6 +34,100 @@ fn saves_exact_markdown_bytes_at_the_expected_target_path() {
 }
 
 #[test]
+fn saved_target_report_contains_follow_up_outcomes_before_the_ai_section() {
+    use crate::assessment::probe_test_support::fixture;
+    use crate::model::active_probe::ProbeOutcome;
+
+    let directory = TestDirectory::new();
+    let (request, settings, mut target, _) = fixture();
+    target.probe_outcomes.push(ProbeOutcome::Rejected {
+        request,
+        reason: "Active probing disabled".into(),
+    });
+    let config = crate::cli::parse_cli(
+        &["--target", "192.0.2.10", "--ports", "9000,9001"].map(String::from),
+    )
+    .unwrap();
+    let mut record = crate::assessment::start_assessment(&config).unwrap();
+    record.settings = settings;
+    let path = crate::save_assessment_report(Some(&directory.0), &record, &target)
+        .unwrap()
+        .unwrap();
+    crate::finish_target_report(Some(&path), false, || {
+        panic!("Saving follow-up outcomes must not enable AI")
+    })
+    .unwrap();
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.contains("Recorded: 1; rejected: 1; HTTP responses: 0; errors: 0."));
+    assert!(markdown.contains("Active probing disabled"));
+    assert!(markdown.find("## Results").unwrap() < markdown.find("## Follow-up probes").unwrap());
+    assert!(
+        markdown.find("## Follow-up probes").unwrap()
+            < markdown.find("## AI interpretation").unwrap()
+    );
+    assert!(markdown.contains("AI interpretation was not requested"));
+    assert_eq!(target.probe_outcomes.len(), 1);
+}
+
+#[test]
+fn active_cli_flow_saves_measurements_coverage_and_ai_unavailability_without_external_calls() {
+    let directory = TestDirectory::new();
+    let args = [
+        "--target",
+        "192.0.2.10",
+        "--ports",
+        "22-24",
+        "--ai",
+        "--active",
+        "--report-dir",
+    ]
+    .map(String::from)
+    .into_iter()
+    .chain([directory.0.display().to_string()])
+    .collect::<Vec<_>>();
+    let config = crate::cli::parse_cli(&args).unwrap();
+    let mut record = crate::assessment::start_assessment(&config).unwrap();
+    crate::assessment::capture_targets_with_processing(
+        &mut record,
+        |_, settings| fixture_outcome(settings),
+        |run_id, version, settings, target| {
+            crate::present_active_target(
+                &config,
+                config.active.unwrap(),
+                (run_id, version, settings),
+                target,
+                None,
+            )
+        },
+        |record, target| {
+            assert_eq!(record.targets.len(), 1);
+            assert_eq!(target.results.len(), 3);
+            let coverage = target.active_coverage.as_ref().unwrap();
+            assert_eq!(coverage.ports.len(), 1);
+            assert!(matches!(
+                coverage.ports[0].status,
+                crate::model::active_probe::CoverageStatus::NotAttempted { .. }
+            ));
+            Ok(())
+        },
+    )
+    .unwrap();
+    let path = directory.0.join(format!("{}_192.0.2.10.md", record.run_id));
+    let markdown = fs::read_to_string(path).unwrap();
+    assert!(markdown.contains("**Ports tested:** 3"));
+    assert!(markdown.contains("| 23/tcp | Not attempted |"));
+    assert!(markdown.contains("AI interpretation was requested but unavailable"));
+    assert!(
+        markdown.find("## Results").unwrap() < markdown.find("## Active HTTP coverage").unwrap()
+    );
+    assert!(
+        markdown.find("## Active HTTP coverage").unwrap()
+            < markdown.find("## AI interpretation").unwrap()
+    );
+    assert!(record.finished_at.is_some());
+}
+
+#[test]
 fn refuses_to_overwrite_an_existing_report_and_preserves_its_contents() {
     let directory = TestDirectory::new();
     let target = Ipv4Addr::new(192, 0, 2, 10);

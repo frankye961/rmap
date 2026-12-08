@@ -5,13 +5,6 @@ use crate::model::{PortStatus, ScanMode};
 /// Check explicit opt-in, requested scope, and completed open-TCP evidence without changing them.
 /// Active-mode permission comes from trusted application settings, not the model or `--ai` alone.
 /// Passing these base checks does not reserve a budget or prevent repeated actions.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Bounded probe validation is not wired into execution yet"
-    )
-)]
 pub fn validate_probe_request(
     _request: &ProbeRequest,
     _settings: &AssessmentSettings,
@@ -63,14 +56,24 @@ fn validate_http_head_evidence(
     if !matches!(_settings.method, ScanMode::Tcp | ScanMode::Syn) {
         return Err("HTTP HEAD requires confirmed-open TCP connect or SYN evidence".into());
     }
-    let _open = _target.results.iter().any(|result| {
+    let mut _matching = _target.results.iter().filter(|result| {
         result.port == _request.endpoint.port()
             && result.transport == ScanMode::Tcp
             && result.method == _settings.method
             && result.status == PortStatus::Open
     });
-    if !_open {
+    let Some(_first) = _matching.next() else {
         return Err("No matching confirmed-open TCP observation for the requested port".into());
+    };
+    if std::iter::once(_first).chain(_matching).any(|result| {
+        result
+            .http_response
+            .as_ref()
+            .is_some_and(|response| !response.is_https)
+    }) {
+        return Err(
+            "A completed plain HTTP HEAD response is already recorded for this port".into(),
+        );
     }
     Ok(())
 }

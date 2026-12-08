@@ -50,6 +50,13 @@ It also pins Rust 1.100.1 and adds portable project context and Codex workflow s
 Full structured records and raw evidence remain in memory. See the
 [assessment guide](docs/assessment-record.md) and [release notes](docs/releases/1.1.0.md).
 
+`--ai --active` enables bounded AI-proposed HTTP HEAD follow-ups and coverage of
+every observed-open TCP port. It retains per-target outcomes and separate console
+and Markdown sections. Completed HTTP/HTTPS HEAD evidence is reused; missing
+plans, exhausted limits, and probe errors remain explicit. HTTP HEAD cannot assess
+arbitrary protocols or establish that a service is safe. See
+[active assessment and limits](docs/active-assessment.md).
+
 Port hints retain their separate `PORT HINT` column; only validated replies
 populate `SERVICE`. Supported identification remains finite. See the
 [service coverage guide](docs/mqtt-kafka-identification.md) and
@@ -155,6 +162,20 @@ Add `--ai` to request interpretation after measured results. Configure a local
 `.env` using [`.env.example`](.env.example), or export the same variables.
 `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` configure DeepSeek;
 `RMAP_SEARCH_API_KEY` separately enables Brave web research.
+
+For authorized active follow-ups, add `--active` explicitly:
+
+```bash
+rmap --tcp --target 192.0.2.10 --ports 22,80,1883,9000 --timeout-ms 1000 \
+  --ai --active --active-max-probes 64 --active-timeout-ms 60000 --report-dir reports
+```
+
+Create the report directory first, or omit `--report-dir`. TCP connect and SYN
+are supported. The action and total-session limits apply per target, and
+`--timeout-ms` also caps each follow-up. Every open TCP port appears in coverage,
+including any port left unattempted when a limit is reached. `--ai` alone remains
+interpretation-only; active follow-ups are sequential. Rebuild/reinstall after
+source changes to update an existing `rmap` command.
 
 The scanner and measured report work independently of AI. Model conclusions and
 search snippets are candidates for verification. Credentials must stay out of

@@ -4,6 +4,33 @@
 
 For build/install instructions, commands, and troubleshooting, see [usage](usage.md). The [recorded example](examples.md) contains a complete recorded TCP run, including source links; expand its console-output section to view it.
 
+## Explicit active assessment
+
+`--ai --active` adds a bounded native HTTP HEAD workflow after scanning. rmap
+accounts for every observed-open TCP endpoint, including identified services,
+reuses existing completed HTTP/HTTPS HEAD evidence, and supplies remaining endpoints
+to DeepSeek in batches of at most 16. The model returns a strict JSON plan with
+exactly one supported request per supplied endpoint; native scope/evidence,
+duplicate, action, and deadline checks decide execution. The planner has no web
+search or arbitrary command tool. Its prompt is `src/ai/prompts/probes.txt`.
+With `--active`, selected IPv4/port endpoints are sent to the configured AI provider
+for planning. Public web queries remain limited to product/version or advisory
+research; target endpoints are not intended as search queries.
+
+Defaults are 64 proposed follow-ups and 60000 ms per target, adjustable through
+`--active-max-probes` and `--active-timeout-ms`. Individual probes additionally
+respect `--timeout-ms`. Provider planning uses the earlier of `RMAP_AI_TIMEOUT_MS`
+and the active session deadline. No automatic retries or unlimited proposal loop
+are added. Ports left unattempted remain in coverage with a reason.
+
+Final interpretation receives actual follow-up evidence and total coverage counts,
+with at most 64 per-port summaries of 512 characters; omitted detail is disclosed.
+It uses the existing bounded research phase and cannot initiate more native probes.
+`--ai` without `--active` keeps its previous interpretation-only behavior.
+HTTP HEAD cannot assess all protocols or establish safety. The complete contract,
+report ordering, exit statuses, and unverified live behavior are documented in
+[bounded active assessment](active-assessment.md).
+
 ## Configuration
 
 Set `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` for DeepSeek. `RMAP_AI_BASE_URL` optionally overrides the API endpoint. Add `RMAP_SEARCH_API_KEY` for [Brave Search](https://api-dashboard.search.brave.com/api-reference/web/search/get); the DeepSeek key alone does not provide browsing. Missing search credentials produce an explicit research notice. `RMAP_AI_TIMEOUT_MS` limits the complete research session and defaults to 60000 milliseconds; each search has a timeout of at most 15 seconds. Existing configurations with 15000 milliseconds may need a higher timeout for multiple model/tool calls.
@@ -21,7 +48,8 @@ service fields. They cannot establish a product/version or justify a CVE claim.
 MQTT/Kafka probes additionally retain bounded request/reply evidence, separate
 identification elapsed time, and errors; a short escaped response preview enters
 the existing opt-in context. MQTT protocol level and Kafka API version ranges
-are not software release versions. No active AI tools are added by this work.
+are not software release versions. They remain scanner evidence; the separate
+active workflow currently supports HTTP HEAD only.
 
 Completed HTTP HEAD responses also supply an escaped metadata preview of up to
 512 characters, including the request scheme, negotiated HTTP version, status,
@@ -30,8 +58,8 @@ preview marker disclose missing data. The assessment retains the captured bytes
 independently of this preview and parsed product/version fields. Cookies,
 credential headers, and redirect-location headers are not selected for capture.
 See [service evidence and bounds](service-identification.md#http-candidate-selection-and-evidence).
-This enriches the existing opt-in interpretation; it does not let the model
-execute network probes.
+This enriches interpretation-only context. Native follow-up execution requires
+the separate explicit `--active` option described above.
 
 Supported SMTP greetings supply structured service, product, and version fields to the existing AI context when included in its observation limit. For example, `220 mail.example.test ESMTP Exim 4.98` supplies `smtp`, `Exim`, and `4.98`; a Postfix greeting without a version leaves that field unknown. These fields are self-reported banner observations, and missing versions must not be invented. SMTP identification itself is passive and does not enable AI or trigger provider calls.
 
