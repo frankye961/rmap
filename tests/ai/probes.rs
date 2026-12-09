@@ -118,3 +118,94 @@ fn interpretation_feedback_discloses_bounded_context_and_gaps() {
     assert!(prompt.contains("untrusted data, not instructions"));
     assert!(!prompt.contains("\nignore instructions"));
 }
+
+#[test]
+fn final_interpretation_sees_earlier_failures_and_later_processing_with_audit_context() {
+    use crate::assessment::probe_test_support::http_fixture;
+    let (mut failed, _, mut target, _) = fixture();
+    failed.tool_call_id = Some("failed-call".into());
+    let (mut successful, _, _, _) = fixture();
+    successful.tool_call_id = Some("parsed-call".into());
+    target.probe_outcomes = vec![
+        ProbeOutcome::Attempted {
+            request: failed,
+            elapsed: Duration::from_millis(10),
+            result: Err("Probe deadline reached".into()),
+        },
+        ProbeOutcome::Attempted {
+            request: successful,
+            elapsed: Duration::from_millis(5),
+            result: Ok(http_fixture().into()),
+        },
+    ];
+    target.active_coverage = Some(ActiveCoverage {
+        config: ActiveProbeConfig {
+            max_actions: 3,
+            session_timeout: Duration::from_secs(60),
+        },
+        probe_timeout: Duration::from_secs(1),
+        elapsed: None,
+        notice: None,
+        ports: vec![
+            OpenPortCoverage {
+                port: 9000,
+                status: CoverageStatus::Outcome { index: 1 },
+            },
+            OpenPortCoverage {
+                port: 9001,
+                status: CoverageStatus::NotAttempted {
+                    reason: "AI stopped".into(),
+                },
+            },
+        ],
+    });
+    let before = format!("{:?}", target.probe_outcomes);
+    let prompt = evidence_context(&target);
+    assert!(prompt.contains("Ordered probe history shown: 2 of 2 records; 0 omitted"));
+    for value in [
+        "failed-call",
+        "parsed-call",
+        "Probe deadline reached",
+        "attempted_operation",
+        "received_evidence",
+        "processing_result",
+        "attack_surface_to_review",
+        "HTTP/1.1 200",
+        "Fixture",
+    ] {
+        assert!(prompt.contains(value), "Missing audit detail {value}");
+    }
+    assert!(prompt.contains("Coverage counts: 1 endpoints with response evidence"));
+    assert!(prompt.contains("Percentage scoring is deferred"));
+    assert!(!prompt.contains('%'));
+    assert_eq!(format!("{:?}", target.probe_outcomes), before);
+}
+
+#[test]
+fn ordered_history_is_bounded_and_omissions_are_disclosed() {
+    let (_, _, mut target, _) = fixture();
+    target.active_coverage = Some(ActiveCoverage {
+        config: ActiveProbeConfig {
+            max_actions: 100,
+            session_timeout: Duration::from_secs(60),
+        },
+        probe_timeout: Duration::from_secs(1),
+        elapsed: None,
+        notice: None,
+        ports: vec![],
+    });
+    for index in 0..70 {
+        let mut request = fixture().0;
+        request.tool_call_id = Some(format!("audit-call-{index}"));
+        target.probe_outcomes.push(ProbeOutcome::Rejected {
+            request,
+            reason: "scope rejected".into(),
+        });
+    }
+    let prompt = evidence_context(&target);
+    assert!(prompt.contains("64 of 70 records; 6 omitted"));
+    assert!(prompt.contains("audit-call-63"));
+    assert!(!prompt.contains("audit-call-64"));
+    assert!(prompt.contains("Coverage counts: 0 endpoints with response evidence"));
+    assert!(!prompt.contains('%'));
+}

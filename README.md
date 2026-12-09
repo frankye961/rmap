@@ -55,7 +55,9 @@ collection, MQTT CONNECT, and Kafka ApiVersions. It sees measured service eviden
 chooses appropriate tools, receives their actual results, and can request a different
 supported check. Every observed-open TCP port appears in coverage, including gaps
 when the model stops or limits are reached. Reports retain model tool-call IDs and
-execution outcomes separately from scan results. No HTTP request is synthesized
+execution outcomes separately from scan results, explaining each attempt, response,
+processing result, possible attack-surface review area, and untested properties.
+Coverage is shown as evidence counts; percentage scoring is deferred. No HTTP request is synthesized
 to fill an omission. Coverage never establishes that a service is safe. See
 [active assessment and limits](docs/active-assessment.md).
 

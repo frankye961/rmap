@@ -142,6 +142,26 @@ pub struct ActiveCoverage {
     pub notice: Option<String>,
 }
 
+impl ActiveCoverage {
+    /// Counts use one retained coverage reference per endpoint, not the number of attempts.
+    pub fn outcome_counts(&self, outcomes: &[ProbeOutcome]) -> (usize, usize, usize) {
+        self.ports.iter().fold(
+            (0, 0, 0),
+            |(responses, errors, unresolved), port| match port.status {
+                CoverageStatus::Outcome { index } => match outcomes.get(index) {
+                    Some(ProbeOutcome::Attempted {
+                        result: Ok(response),
+                        ..
+                    }) if response.error().is_none() => (responses + 1, errors, unresolved),
+                    Some(ProbeOutcome::Attempted { .. }) => (responses, errors + 1, unresolved),
+                    _ => (responses, errors, unresolved + 1),
+                },
+                _ => (responses, errors, unresolved + 1),
+            },
+        )
+    }
+}
+
 #[derive(Debug)]
 pub struct OpenPortCoverage {
     pub port: u16,

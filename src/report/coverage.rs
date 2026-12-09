@@ -59,22 +59,7 @@ pub(super) fn render_markdown(target: &TargetAssessment) -> String {
 
 fn limits(target: &TargetAssessment) -> String {
     let coverage = target.active_coverage.as_ref().unwrap();
-    let mut responses = 0;
-    let mut errors = 0;
-    let mut unresolved = 0;
-    for port in &coverage.ports {
-        match &port.status {
-            CoverageStatus::Outcome { index } => match target.probe_outcomes.get(*index) {
-                Some(ProbeOutcome::Attempted {
-                    result: Ok(response),
-                    ..
-                }) if response.error().is_none() => responses += 1,
-                Some(ProbeOutcome::Attempted { .. }) => errors += 1,
-                _ => unresolved += 1,
-            },
-            _ => unresolved += 1,
-        }
-    }
+    let (responses, errors, unresolved) = coverage.outcome_counts(&target.probe_outcomes);
     let elapsed = coverage
         .elapsed
         .map(|value| format!("{} ms", value.as_millis()))

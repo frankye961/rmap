@@ -53,3 +53,53 @@ fn coverage_reports_every_open_endpoint_and_gaps_without_claiming_service_safety
     assert!(markdown.contains("outcome is unavailable"));
     assert!(markdown.contains("elapsed: incomplete"));
 }
+
+#[test]
+fn coverage_keeps_evidence_counts_without_percentage_scoring() {
+    let (request, _, mut target, _) = fixture();
+    target.probe_outcomes.push(ProbeOutcome::Attempted {
+        request,
+        elapsed: Duration::ZERO,
+        result: Ok(http_fixture().into()),
+    });
+    target.probe_outcomes.push(ProbeOutcome::Attempted {
+        request: fixture().0,
+        elapsed: Duration::ZERO,
+        result: Err("read timed out".into()),
+    });
+    target.active_coverage = Some(ActiveCoverage {
+        config: ActiveProbeConfig {
+            max_actions: 3,
+            session_timeout: Duration::from_secs(60),
+        },
+        probe_timeout: Duration::from_secs(1),
+        elapsed: None,
+        notice: None,
+        ports: vec![
+            OpenPortCoverage {
+                port: 9000,
+                status: CoverageStatus::Outcome { index: 0 },
+            },
+            OpenPortCoverage {
+                port: 9001,
+                status: CoverageStatus::Outcome { index: 1 },
+            },
+            OpenPortCoverage {
+                port: 9002,
+                status: CoverageStatus::NotAttempted {
+                    reason: "limit".into(),
+                },
+            },
+        ],
+    });
+    let output = render_markdown(&target);
+    assert!(output.contains("Response evidence: 1"));
+    assert!(!output.contains('%'));
+    assert!(output.contains("attempt errors: 1; unresolved/not attempted: 1"));
+    target.active_coverage.as_mut().unwrap().ports.clear();
+    let output = render_markdown(&target);
+    assert!(
+        output.contains("Response evidence: 0; attempt errors: 0; unresolved/not attempted: 0")
+    );
+    assert!(!output.contains('%'));
+}

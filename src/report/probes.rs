@@ -1,7 +1,8 @@
 //! Present follow-up outcomes separately from scan states and AI interpretation.
 
 use super::assessment::escape_table_cell;
-use super::constants::{ERROR_PREVIEW_BYTES, SCAN_TABLE_WIDTH};
+use super::constants::{ERROR_PREVIEW_BYTES, MAX_WRAPPED_CHARS, SCAN_TABLE_WIDTH};
+use crate::mapper::probe_explanation::{ProbeExplanation, explain};
 use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest, ProbeResponse};
 use crate::model::http::HttpProbeResult;
 use crate::utils::banner::escape_bytes;
@@ -49,6 +50,10 @@ fn write_console(output: &mut impl Write, outcomes: &[ProbeOutcome]) -> io::Resu
             "  Proposed reason: {}",
             console_text(&proposal_reason(view.request))
         )?;
+        for (label, text) in explanation_fields(&explain(outcome)) {
+            write_explanation(output, label, text)?;
+        }
+        writeln!(output)?;
     }
     writeln!(output, "\n{OUTCOME_NOTE}")
 }
@@ -77,8 +82,50 @@ pub(super) fn render_markdown(outcomes: &[ProbeOutcome]) -> String {
             escape_table_cell(&view.detail),
         ));
     }
+    for (index, outcome) in outcomes.iter().enumerate() {
+        let view = view(outcome);
+        report.push_str(&format!(
+            "\n### Probe {}: {} — {}\n\n",
+            index + 1,
+            view.request.endpoint,
+            operation(view.request.kind)
+        ));
+        for (label, text) in explanation_fields(&explain(outcome)) {
+            report.push_str(&format!("- **{label}:** {}\n", escape_table_cell(text)));
+        }
+    }
     report.push_str(&format!("\n{OUTCOME_NOTE}\n"));
     report
+}
+
+fn write_explanation(output: &mut impl Write, label: &str, text: &str) -> io::Result<()> {
+    let mut preview = escape_bytes(text.as_bytes(), MAX_WRAPPED_CHARS);
+    if text.len() > MAX_WRAPPED_CHARS {
+        preview.push_str("... (preview truncated)");
+    }
+    let mut line = format!("  {label}:");
+    for word in preview.split_whitespace() {
+        if line.len() + word.len() + 1 > SCAN_TABLE_WIDTH {
+            writeln!(output, "{line}")?;
+            line = String::from("   ");
+        }
+        line.push(' ');
+        line.push_str(word);
+    }
+    writeln!(output, "{line}")
+}
+
+fn explanation_fields(explanation: &ProbeExplanation) -> [(&'static str, &str); 5] {
+    [
+        ("Attempted", &explanation.attempted),
+        ("Received", &explanation.received),
+        ("Processed", &explanation.processed),
+        (
+            "Attack surface to review (unverified)",
+            explanation.attack_surface,
+        ),
+        ("Limits", explanation.limits),
+    ]
 }
 
 fn proposal_reason(request: &ProbeRequest) -> String {

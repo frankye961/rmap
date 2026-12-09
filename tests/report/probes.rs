@@ -200,3 +200,27 @@ fn ai_call_identifiers_are_audited_and_escaped_without_labeling_manual_requests_
     assert_eq!(markdown.matches("AI tool call").count(), 1);
     assert_eq!(console(&outcomes).matches("AI tool call").count(), 1);
 }
+
+#[test]
+fn each_format_explains_attempt_receive_processing_and_attack_surface_limits() {
+    let outcomes = outcomes();
+    let before = format!("{outcomes:?}");
+    for output in [console(&outcomes), render_markdown(&outcomes)] {
+        let output = output.split_whitespace().collect::<Vec<_>>().join(" ");
+        for label in [
+            "Attempted",
+            "Received",
+            "Processed",
+            "Attack surface to review (unverified)",
+            "Limits",
+        ] {
+            assert!(output.contains(label), "Missing explanation field {label}");
+        }
+        assert!(output.contains("HTTP HEAD /"));
+        assert!(output.contains("HTTP/1.1 401"));
+        assert!(output.contains("Not executed. Proposed operation"));
+        assert!(output.contains("partial I/O may have occurred"));
+        assert!(output.contains("does not test login"));
+    }
+    assert_eq!(format!("{outcomes:?}"), before);
+}

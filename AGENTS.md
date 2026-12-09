@@ -142,8 +142,8 @@ further tooling work is deferred unless the owner explicitly changes priorities.
   rejected. Resume, signal handling, and crash recovery are not implemented.
 - Measured Markdown is saved before active work; coverage/outcome sections precede
   final interpretation. AI failures keep measurements. Final interpretation gets
-  totals and at most 64 per-port bounded summaries, disclosing omissions, and has
-  no native probe tools. Tests use scripted tool conversations/injected exchanges
+  totals, at most 64 endpoint coverage references and 64 ordered follow-up records,
+  disclosing omissions, and has no native probe tools. Tests use scripted tool conversations/injected exchanges
   and virtual clocks; live provider/protocol interoperability remains unverified.
   See [bounded active assessment](docs/active-assessment.md).
 

@@ -344,39 +344,69 @@ fn stop_pending(target: &mut TargetAssessment, reason: &str) {
 }
 
 pub(crate) fn outcome_feedback(outcome: &ProbeOutcome) -> serde_json::Value {
-    match outcome {
-        ProbeOutcome::Rejected { reason, .. } => json!({"executed":false,"rejected":reason}),
+    let explanation = crate::mapper::probe_explanation::explain(outcome);
+    let (request, mut value) = match outcome {
+        ProbeOutcome::Rejected { request, reason } => (
+            request,
+            json!({"executed": false, "rejected": feedback_preview(reason)}),
+        ),
         ProbeOutcome::Attempted {
             request,
             elapsed,
             result,
-        } => match result {
-            Err(error) => {
-                json!({"attempted":true,"operation":request.kind.name(),"error":error,"elapsed_ms":elapsed.as_millis()})
-            }
-            Ok(response) => {
-                let info = response.information();
-                let mut value = json!({"attempted":true,"operation":request.kind.name(),"service":info.and_then(|i|i.service.as_deref()),"product":info.and_then(|i|i.product.as_deref()),"version":info.and_then(|i|i.version.as_deref()),"observation":info.and_then(|i|i.observation.as_deref()).map(|s|s.chars().take(FEEDBACK_PREVIEW_LIMIT).collect::<String>()),"elapsed_ms":elapsed.as_millis()});
-                match response {
-                    crate::model::active_probe::ProbeResponse::Http(http) => {
-                        value["http_status"] = json!(http.response.status);
-                        value["observation"] = json!(http.observation.as_deref().map(|s| {
-                            s.chars().take(FEEDBACK_PREVIEW_LIMIT).collect::<String>()
-                        }));
-                    }
-                    crate::model::active_probe::ProbeResponse::Protocol(protocol) => {
-                        value["response_preview"] = json!(escape_bytes(
-                            &protocol.evidence.response,
-                            FEEDBACK_PREVIEW_LIMIT
-                        ));
-                        value["response_bytes"] = json!(protocol.evidence.response.len());
-                        value["error"] = json!(protocol.evidence.error);
+        } => {
+            let mut value = json!({"attempted": true, "elapsed_ms": elapsed.as_millis()});
+            match result {
+                Err(error) => value["error"] = json!(feedback_preview(error)),
+                Ok(response) => {
+                    let info = response.information();
+                    value["service"] = json!(info.and_then(|i| i.service.as_deref()));
+                    value["product"] = json!(info.and_then(|i| i.product.as_deref()));
+                    value["version"] = json!(info.and_then(|i| i.version.as_deref()));
+                    value["observation"] = json!(
+                        info.and_then(|i| i.observation.as_deref())
+                            .map(feedback_preview)
+                    );
+                    match response {
+                        crate::model::active_probe::ProbeResponse::Http(http) => {
+                            value["http_status"] = json!(http.response.status);
+                            value["observation"] =
+                                json!(http.observation.as_deref().map(feedback_preview));
+                        }
+                        crate::model::active_probe::ProbeResponse::Protocol(protocol) => {
+                            value["response_preview"] = json!(escape_bytes(
+                                &protocol.evidence.response,
+                                FEEDBACK_PREVIEW_LIMIT
+                            ));
+                            value["response_bytes"] = json!(protocol.evidence.response.len());
+                            value["error"] =
+                                json!(protocol.evidence.error.as_deref().map(feedback_preview));
+                        }
                     }
                 }
-                value
             }
-        },
+            (request, value)
+        }
+    };
+    value["endpoint"] = json!(request.endpoint.to_string());
+    value["operation"] = json!(request.kind.name());
+    value["tool_call_id"] = json!(request.tool_call_id);
+    value["reason"] = json!(feedback_preview(&request.reason));
+    value["attempted_operation"] = json!(explanation.attempted);
+    value["received_evidence"] = json!(feedback_preview(&explanation.received));
+    value["processing_result"] = json!(feedback_preview(&explanation.processed));
+    value["attack_surface_to_review"] = json!(explanation.attack_surface);
+    value["limitations"] = json!(explanation.limits);
+    value
+}
+
+fn feedback_preview(text: &str) -> String {
+    let mut chars = text.chars();
+    let mut preview: String = chars.by_ref().take(FEEDBACK_PREVIEW_LIMIT).collect();
+    if chars.next().is_some() {
+        preview.push_str(" (preview truncated)");
     }
+    preview
 }
 
 fn context(target: &TargetAssessment, batch: &[usize], allowance: usize) -> String {

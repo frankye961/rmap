@@ -35,12 +35,18 @@ With active mode, endpoints and their bounded evidence are sent to the configure
 AI provider. Public web queries in the later interpretation phase remain limited
 to product/version or advisory research; target endpoints are not intended as
 search queries. Final interpretation receives scan evidence plus coverage totals
-and up to 64 per-port follow-up summaries, with bounded observation/response
-previews and omitted detail disclosed. This later research phase cannot initiate
-more native probes. `--ai` alone retains interpretation-only behavior.
+with up to 64 endpoint coverage references and 64 ordered follow-up records,
+including earlier failures and later alternative checks. Shared explanations state
+what was attempted, received, and processed, plus unverified attack-surface review
+areas and operation limits. Previews and omitted records are disclosed. This later
+research phase cannot initiate more native probes. `--ai` alone retains interpretation-only behavior.
 
 Tool-call IDs, reasons, measured outcomes, timing, and gaps appear separately in
-console and Markdown reports. Protocol replies do not establish service safety.
+console and Markdown reports. Coverage shows endpoint evidence counts;
+percentage scoring is deferred. The final prompt
+requests specific active-probe findings and evidence-supported defensive review
+areas without fabricating a compromise probability. Protocol replies do not
+establish service safety.
 See [bounded active assessment](active-assessment.md) for limits, exit statuses,
 and live behavior that remains unverified.
 

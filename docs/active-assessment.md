@@ -122,13 +122,49 @@ and surfaced as a coverage notice rather than fabricated typed history entries.
 Untrusted text is escaped for terminals and Markdown; previews do not alter stored
 bytes. Markdown is a summary, not a lossless export or complete model transcript.
 
-The final interpretation receives original scan context plus coverage totals and
-up to 64 per-port outcome summaries, with observations/response previews capped at
-512 characters/bytes of input respectively. Omitted per-port detail is disclosed.
+Each recorded follow-up also has a plain-language explanation shared by reports
+and AI feedback:
+
+- **Attempted:** the fixed operation invoked, or a request rejected before execution.
+- **Received:** retained response/status/header/byte evidence; prepared request bytes
+  are not described as proof of transmission.
+- **Processed:** what the native parser established, including protocol validation,
+  reported product/version, refusals, malformed replies, and retained diagnostics.
+- **Attack surface to review (unverified):** evidence-supported entry points and
+  candidate defensive review areas, separate from measured facts.
+- **Limits:** what this operation did not test. Generic executor errors do not
+  invent the exact connection/write/read stage or assert that nothing was sent.
+
+For example, a fixture with an accepted MQTT CONNACK is explained as CONNECT
+session acceptance without credentials. It does **not** establish permission to
+publish, subscribe, or read messages. A refusal is explicitly described as a
+refusal. Kafka ApiVersions establishes capability negotiation, not topic access
+or the broker release version. These are explanation examples, not lab findings.
+
+Coverage reports endpoint counts for response evidence, attempt errors, and
+unresolved/unattempted work. Each endpoint contributes once, regardless of how
+many operations were requested. A valid protocol refusal (such as MQTT CONNACK
+refusal or HTTP 401) can count as response evidence; it does not establish access.
+Percentage scoring is deferred until a scoring method and validation data exist.
+Neither coverage counts nor protocol replies estimate compromise probability or
+establish service safety.
+
+The final interpretation receives original scan context, coverage totals, up to
+64 endpoint coverage references, and the first 64 ordered follow-up records.
+This preserves earlier failures and alternative checks that a single coverage
+reference would hide. Records include call IDs, reasons, operation descriptions,
+received evidence, processing results, and limitations; omitted records/endpoints
+are counted explicitly. Observation/error/explanation previews are capped at 512
+characters, and raw response previews at 512 input bytes. Full retained data stays
+in memory; Markdown contains every recorded follow-up explanation.
+
 Original scan context remains limited to eight observations. The active conversation
 receives each returned tool result; the later interpretation is a separate bounded
-research session with no native probe tools. Public web research is separate from
-target probing. Model prose never substitutes for recorded execution evidence.
+research session with no native probe tools. Its prompt requests concrete active
+probe findings and attack-surface implications before CVE research, distinguishes
+possible review areas from confirmed attack paths, and prohibits invented attack
+probabilities. Public web research is separate from target probing. Model prose
+never substitutes for recorded execution evidence.
 
 Exit conventions are unchanged: invalid CLI arguments exit 2; report I/O errors
 exit 1 and stop later targets. AI failures, gaps, and follow-up errors are nonfatal
