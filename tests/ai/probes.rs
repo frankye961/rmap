@@ -9,12 +9,17 @@ use std::time::Duration;
 #[test]
 fn registered_tools_offer_real_protocol_choices_with_fixed_argument_schemas() {
     let tools = definitions();
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), crate::scan::probes::registered().len());
     for name in [
         "http_head",
         "mqtt_connect",
         "kafka_api_versions",
         "tcp_banner",
+        "https_head",
+        "portmapper_null",
+        "portmapper_dump",
+        "nfs_null",
+        "smb_negotiate",
     ] {
         let tool = tools.iter().find(|tool| tool.name == name).unwrap();
         assert_eq!(tool.parameters["additionalProperties"], false);
@@ -208,4 +213,39 @@ fn ordered_history_is_bounded_and_omissions_are_disclosed() {
     assert!(!prompt.contains("audit-call-64"));
     assert!(prompt.contains("Coverage counts: 0 endpoints with response evidence"));
     assert!(!prompt.contains('%'));
+}
+
+#[test]
+fn invalid_feedback_does_not_partially_update_the_conversation() {
+    let mut agent = ProbeAgent::new(None);
+    let calls = ["first", "second"].map(|id| {
+        AssistantContent::ToolCall(ToolCall::from_wire(
+            id,
+            ToolFunction::new("tcp_banner".into(), json!({})),
+        ))
+    });
+    let requests = agent
+        .accept_response(CompletionResponse::new(
+            calls.to_vec(),
+            Usage::default(),
+            "fixture-provider",
+        ))
+        .unwrap();
+    let before = serde_json::to_string(&agent.history).unwrap();
+    assert!(
+        agent
+            .add_feedback(vec![
+                ProbeToolFeedback {
+                    id: requests[0].id.clone(),
+                    result: json!({"fixture":true})
+                },
+                ProbeToolFeedback {
+                    id: "wrong-call".into(),
+                    result: json!({})
+                },
+            ])
+            .is_err()
+    );
+    assert_eq!(serde_json::to_string(&agent.history).unwrap(), before);
+    assert_eq!(agent.pending.len(), 2);
 }

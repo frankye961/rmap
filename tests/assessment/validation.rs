@@ -206,3 +206,17 @@ fn http_response(is_https: bool) -> HttpResponseEvidence {
         headers_truncated: false,
     }
 }
+
+#[test]
+fn every_registered_probe_obeys_scope_and_open_tcp_requirements() {
+    for kind in crate::model::active_probe::ProbeKind::ALL {
+        let (mut request, settings, mut target) = fixture();
+        request.kind = kind;
+        assert!(validate_probe_request(&request, &settings, &target, true).is_ok());
+        target.results[0].status = PortStatus::Closed;
+        assert!(validate_probe_request(&request, &settings, &target, true).is_err());
+        target.results[0].status = PortStatus::Open;
+        request.endpoint.set_port(65535);
+        assert!(validate_probe_request(&request, &settings, &target, true).is_err());
+    }
+}

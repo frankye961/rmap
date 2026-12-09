@@ -15,7 +15,7 @@ pub(super) use constants::{MAX_DUMP_ENTRIES, MAX_REPLY_BYTES};
 use reply::validate_portmapper_null_reply;
 pub(super) use reply::{parse_portmapper_dump_reply, validate_rpc_success_reply};
 pub(super) use request::build_rpc_call;
-use request::{build_portmapper_dump_call, build_portmapper_null_call};
+pub(super) use request::{build_portmapper_dump_call, build_portmapper_null_call};
 pub(super) use transport::exchange_rpc_call;
 
 /// Select an initial TCP probe candidate; the port alone does not identify RPC.

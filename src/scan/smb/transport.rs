@@ -9,7 +9,7 @@ use tokio::time::{Instant, timeout_at};
 
 /// Prefix a message with a zero byte and its three-byte network-order length.
 /// Reject lengths outside the Direct TCP header's 24-bit range.
-pub(super) fn frame_smb_message(_message: &[u8]) -> Result<Vec<u8>, String> {
+pub(in crate::scan) fn frame_smb_message(_message: &[u8]) -> Result<Vec<u8>, String> {
     if _message.len() > constants::MAX_DIRECT_TCP_PAYLOAD {
         return Err("SMB Direct TCP payload exceeds 24-bit length limit".into());
     }
@@ -39,12 +39,25 @@ pub(in crate::scan) async fn probe(
     let _request = build_smb_negotiate_request(_message_id, _client_guid)?;
     let _framed_request =
         encode_smb2_request(&_request).and_then(|bytes| frame_smb_message(&bytes))?;
+    exchange_smb_call(_target, &_framed_request, _deadline, _max_bytes).await
+}
+
+/// Reuse prepared frames across automatic identification and registered probe adapters.
+pub(in crate::scan) async fn exchange_smb_call(
+    _target: SocketAddr,
+    _framed_request: &[u8],
+    _deadline: Instant,
+    _max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if Instant::now() >= _deadline {
+        return Err("SMB Direct TCP connection deadline has already passed".into());
+    }
     let mut _connection = timeout_at(_deadline, TcpStream::connect(_target))
         .await
         .map_err(|_| "SMB Direct TCP connection timed out".to_string())?
         .map_err(|e| format!("SMB Direct TCP connection failed: {e}"))?;
 
-    exchange_smb_stream(&mut _connection, &_framed_request, _deadline, _max_bytes).await
+    exchange_smb_stream(&mut _connection, _framed_request, _deadline, _max_bytes).await
 }
 
 /// Share the exchange sequence between a TCP stream and offline in-memory streams.

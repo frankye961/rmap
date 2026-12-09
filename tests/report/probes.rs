@@ -158,6 +158,7 @@ fn protocol_errors_keep_partial_bytes_and_are_not_reported_as_successful_replies
         request,
         elapsed: Duration::from_millis(5),
         result: Ok(ServiceProbeOutcome {
+            rpc_mappings: None,
             information: None,
             evidence: ServiceProbeEvidence {
                 protocol: "mqtt".into(),
@@ -223,4 +224,38 @@ fn each_format_explains_attempt_receive_processing_and_attack_surface_limits() {
         assert!(output.contains("does not test login"));
     }
     assert_eq!(format!("{outcomes:?}"), before);
+}
+
+#[test]
+fn rpc_registration_reports_are_explicitly_advertised_without_changing_scan_observations() {
+    use crate::model::rpc::RpcMapping;
+    use crate::model::service_probe::{ServiceProbeEvidence, ServiceProbeOutcome};
+    let mut request = request(111);
+    request.kind = ProbeKind::PortmapperDump;
+    let outcomes = vec![ProbeOutcome::Attempted {
+        request,
+        elapsed: Duration::ZERO,
+        result: Ok(ServiceProbeOutcome {
+            information: Some(crate::mapper::service_information::map_portmapper_dump_service(1)),
+            rpc_mappings: Some(vec![RpcMapping {
+                program: 100003,
+                program_version: 3,
+                protocol: 6,
+                port: 2049,
+            }]),
+            evidence: ServiceProbeEvidence {
+                protocol: "portmapper_dump".into(),
+                request: vec![],
+                response: vec![],
+                error: None,
+                elapsed: Duration::ZERO,
+            },
+        }
+        .into()),
+    }];
+    let markdown = render_markdown(&outcomes);
+    assert!(markdown.contains("RPC DUMP"));
+    assert!(markdown.contains("advertised RPC registrations (not probed)"));
+    assert!(markdown.contains("program 100003 v3 transport 6 port 2049"));
+    assert!(!markdown.contains("2049/tcp"));
 }

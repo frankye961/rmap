@@ -133,7 +133,7 @@ function flow, byte layout, error handling, and controlled-lab experiment.
 The current application accepts individual IPv4 addresses, target lists, and CIDR
 subnets. It scans each unique host once using TCP connect, IPv4 TCP SYN, or UDP
 probes. TCP connect mode collects limited banners and selects HTTP, HTTPS,
-portmapper, NFSv3, and SMB2 probes on supported candidate ports. Optional DeepSeek interpretation can
+portmapper, NFSv3, and SMB2 probes on supported candidate ports. Optional AI interpretation can
 research public CVEs and exploit references using a web search tool. Host
 discovery, broader service fingerprinting, OS detection, and additional scan
 methods remain future work.

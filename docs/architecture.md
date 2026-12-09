@@ -55,7 +55,7 @@ flowchart TD
     Stored --> Report[Measured console report borrows results]
     Stored --> AI[Optional AI service with --ai borrows results]
     Local[Optional local advisory file] --> AI
-    AI --> Agent[DeepSeek agent through Rig]
+    AI --> Agent[Model agent through Rig]
     Agent --> Search[search_web tool]
     Search --> Brave[Brave Search API]
     Brave --> Search
@@ -105,7 +105,7 @@ See the [project layout](project-layout.md) for the complete tree and constants 
 | `src/settings.rs` | Shared scan defaults and bounds used by parsing and dispatch |
 | `src/mapper/service_information.rs` | Map parsed service fields into owned `ServiceInformation` values and apply them to scan results |
 | `src/utils/banner.rs` | Shared CRLF lines, byte escaping, version-token checks and banner decoding |
-| `src/ai/config.rs` | DeepSeek and search credentials, timeout, optional local advisory path, and `.env` loading |
+| `src/ai/config.rs` | Model-provider and search credentials, timeout, optional local advisory path, and `.env` loading |
 | `src/ai/retrieval.rs` | Optional exact product/version text matching against local advisories |
 | `src/ai/web.rs` | Bounded Brave Search HTTP requests exposed as a Rig tool and capture of returned evidence |
 | `src/ai/service.rs` | Model/tool orchestration and error handling |
@@ -121,7 +121,7 @@ Protocol parsers retain their format-specific rules. Shared byte operations live
 - `ServiceInformation` stores the identified protocol label, transport, optional product and version, and optional banner comments. Banner comments are separate from the read stop reason in `ScanResult.observation`.
 - `ScanResult` records the selected port and transport, outcome, elapsed time, optional service label, error, observation, and collected banner bytes. Passive banner bytes and the reason reading stopped are stored separately; reporting generates a bounded preview without changing the stored data. Its optional `http_response` field retains bounded client-decoded HTTP evidence. Its optional `rpc_mappings` field holds advertised registrations from successful DUMP enumeration separately from those measurements.
 - `RpcMapping` retains four unsigned wire values: RPC program, program version, IP transport protocol, and port. Its program version is not a software release version, and its advertised endpoint is not a new measured open port.
-- `AiConfig` holds DeepSeek settings, a separate search key, the session timeout, and an optional local advisory path.
+- `AiConfig` holds model connection settings, a separate search key, the session timeout, and an optional local advisory path.
 - `AiAnalysis` contains generated interpretation, retrieved `WebSource` values, research notes, and optional local `CveCandidate` values.
 - `WebSource` holds a title, URL, and bounded snippet returned by a search request. It is evidence retrieved by the application independently of generated prose.
 - `CveCandidate` holds a local advisory matched to observed product/version text and the associated port and transport.
@@ -295,7 +295,7 @@ The report uses `/tcp` or `/udp` and an `ELAPSED` column. Both measured results 
 
 ## AI research boundaries
 
-AI is disabled unless explicitly requested. DeepSeek receives at most eight measured outcomes, prioritizing open ports, with bounded observations or errors. A configured Brave Search key enables the model to query the public web and Exploit-DB through `search_web`. An optional local file can supplement the results; it is not required for online research.
+AI is disabled unless explicitly requested. The selected model receives at most eight measured outcomes, prioritizing open ports, with bounded observations or errors. A configured Brave Search key enables the model to query the public web and Exploit-DB through `search_web`. An optional local file can supplement the results; it is not required for online research.
 
 The tool captures actual returned source links separately from the model's answer. Snippets and banners are untrusted data. The prompt requires applicability checks and citations, but model conclusions remain interpretations. A source link does not prove the model has interpreted it correctly or that a target is vulnerable.
 

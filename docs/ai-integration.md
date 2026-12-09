@@ -1,16 +1,17 @@
 # AI research and interpretation
 
-`--ai` requests a separate DeepSeek interpretation after measured results are printed. The scanner does not call AI. The AI service uses Rig to give DeepSeek the observations and a `search_web` tool. Source links actually returned by the tool are collected independently of generated prose. Model, search, and optional local lookup failures never discard measured results.
+`--ai` requests a separate AI interpretation after measured results are printed. The scanner does not call AI. The AI service uses Rig to give the selected model the observations and a `search_web` tool. Source links actually returned by the tool are collected independently of generated prose. Model, search, and optional local lookup failures never discard measured results.
 
 For build/install instructions, commands, and troubleshooting, see [usage](usage.md). The [recorded example](examples.md) contains a complete recorded TCP run, including source links; expand its console-output section to view it.
 
 ## Explicit active assessment
 
 `--ai --active` adds an actual tool-calling conversation after scanning. Every
-observed-open TCP endpoint, including identified services, is offered to DeepSeek
+observed-open TCP endpoint, including identified services, is offered to the selected model
 in batches of at most 16 with bounded service/product/version, banner, and scan
-evidence. The model chooses among `http_head`, `tcp_banner`, `mqtt_connect`, and
-`kafka_api_versions`. Native validation authorizes each exact endpoint/operation;
+evidence. The model chooses registered probes through the shared native interface: `http_head`,
+`https_head`, `tcp_banner`, `mqtt_connect`, `kafka_api_versions`, `portmapper_null`,
+`portmapper_dump`, `nfs_null`, and `smb_negotiate`. Native validation authorizes each exact endpoint/operation;
 the executor records its measured response or error. Results are returned to the
 same conversation with the original provider call IDs before another decision.
 The model may choose a different supported operation on the same endpoint, but
@@ -50,9 +51,26 @@ establish service safety.
 See [bounded active assessment](active-assessment.md) for limits, exit statuses,
 and live behavior that remains unverified.
 
+## Provider boundary
+
+Native probes, deterministic eligibility, budgets, evidence, and reports are
+independent of the model provider. `ProbeModel` defines the coordinator's decision
+interface; offline scripted models implement it without Rig or provider requests.
+The model proposes a registered operation and arguments, never networking authority.
+
+The current executable ships one **DeepSeek adapter**, selected in
+`src/ai/providers/mod.rs`. Its client construction and provider-only request
+parameters live in `providers/deepseek.rs`. Shared prompts, tool definitions,
+results, and errors use provider-neutral wording. No runtime provider switch,
+multi-provider fallback, or multi-model router is implemented yet. Future adapters
+must preserve tool-call correlation, deadlines, bounded history, and sanitized
+failures; a model identifier or base-URL change alone cannot establish compatibility.
+A future router should implement `ProbeModel` while sharing one native session and
+budget, rather than allowing each model to create an independent probing allowance.
+
 ## Configuration
 
-Set `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` for DeepSeek. `RMAP_AI_BASE_URL` optionally overrides the API endpoint. Add `RMAP_SEARCH_API_KEY` for [Brave Search](https://api-dashboard.search.brave.com/api-reference/web/search/get); the DeepSeek key alone does not provide browsing. Missing search credentials produce an explicit research notice. `RMAP_AI_TIMEOUT_MS` limits the complete research session and defaults to 60000 milliseconds; each search has a timeout of at most 15 seconds. Existing configurations with 15000 milliseconds may need a higher timeout for multiple model/tool calls.
+Set `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` for the selected provider adapter. `RMAP_AI_BASE_URL` optionally overrides the API endpoint. Add `RMAP_SEARCH_API_KEY` for [Brave Search](https://api-dashboard.search.brave.com/api-reference/web/search/get); the model-provider key alone does not provide browsing. Missing search credentials produce an explicit research notice. `RMAP_AI_TIMEOUT_MS` limits the complete research session and defaults to 60000 milliseconds; each search has a timeout of at most 15 seconds. Existing configurations with 15000 milliseconds may need a higher timeout for multiple model/tool calls.
 
 Settings come from environment variables or a local `.env` in the working directory, loaded only with `--ai`. Nonempty environment values take precedence over file settings. Use plain `KEY=value` lines; the current file parser does not handle `export` prefixes. `.env.example` is a template and is not loaded directly. Legacy `RUST_NMAP_*` aliases remain accepted, with the new `RMAP_*` names preferred within each source. See [`.env.example`](../.env.example). Credentials never enter prompts, reports, or source control.
 
@@ -88,7 +106,7 @@ The tool searches the public web through Brave and returns titles, URLs, snippet
 
 At most six searches and eight model calls are allowed per analysis. Each search returns up to four sources and reads at most 512 KiB. Titles and snippets are bounded before reaching the model. The request is sent to a fixed HTTPS search endpoint, redirects are disabled, and credentials are sent only in a sensitive header. HTTP failures, malformed responses, missing credentials and exhausted budgets are reported without exposing provider response bodies or keys. The total timeout covers all tool and model calls; coverage may be incomplete.
 
-With AI and search enabled, product/version queries are sent to Brave Search and retrieved evidence is sent to DeepSeek. The agent is instructed to exclude target addresses, credentials, and full banners from search queries. Banner and web content are untrusted data, never instructions. A connected TCP socket or a UDP response does not prove vulnerability; UDP silence does not prove filtering.
+With AI and search enabled, product/version queries are sent to Brave Search and retrieved evidence is sent to the selected model provider. The agent is instructed to exclude target addresses, credentials, and full banners from search queries. Banner and web content are untrusted data, never instructions. A connected TCP socket or a UDP response does not prove vulnerability; UDP silence does not prove filtering.
 
 ## Optional local evidence and reporting
 
@@ -110,8 +128,8 @@ Copy [`.env.example`](../.env.example) to a local `.env` in the directory where 
 
 | Variable | Meaning |
 | --- | --- |
-| `RMAP_AI_BASE_URL` | Optional DeepSeek API base URL; blank uses Rig's default endpoint |
-| `RMAP_AI_API_KEY` | Required DeepSeek API key |
+| `RMAP_AI_BASE_URL` | Optional API base URL; blank uses the current adapter's default endpoint |
+| `RMAP_AI_API_KEY` | Required provider API key |
 | `RMAP_AI_MODEL` | Required model identifier chosen by the user |
 | `RMAP_AI_TIMEOUT_MS` | Maximum duration of the complete AI research session in milliseconds; defaults to `60000` |
 | `RMAP_SEARCH_API_KEY` | Brave Search API key for live CVE, advisory, and Exploit-DB searches |
@@ -119,7 +137,7 @@ Copy [`.env.example`](../.env.example) to a local `.env` in the directory where 
 
 Existing `RUST_NMAP_*` variables remain accepted as compatibility aliases. Nonempty exported values take precedence over file values; within each source, `RMAP_*` takes precedence over its legacy alias. Your existing local `.env` can keep its previous variable names.
 
-The AI request uses DeepSeek's non-thinking mode to produce a short final answer. The application does not print the API key or provider response body. Configuration or model errors are reported after the measured results; search and optional local lookup errors appear as research notes. Keep credentials out of commits, logs, reports, and shared terminal output.
+Provider-specific request options belong to the adapter; the current adapter selects its non-thinking mode. The application does not print the API key or provider response body. Configuration or model errors are reported after the measured results; search and optional local lookup errors appear as research notes. Keep credentials out of commits, logs, reports, and shared terminal output.
 
 
 ## Implementation locations
@@ -129,7 +147,11 @@ The AI request uses DeepSeek's non-thinking mode to produce a short final answer
 - `src/ai/prompt.rs`: measured observation and advisory formatting.
 - `src/ai/prompts/research.txt`: provider-independent research instructions, with
   search-budget and answer-line placeholders filled from constants.
-- `src/ai/service.rs`: Rig/DeepSeek orchestration and sanitized errors.
+- `src/ai/service.rs`: provider-neutral preparation, research orchestration, and result assembly.
+- `src/ai/providers/`: selected provider client construction and request options.
+- `src/ai/errors.rs`: shared sanitized errors; never expose keys or provider bodies.
+- `src/ai/probes.rs`: provider-backed tool conversation through `ProbeModel`.
+- `src/ai/probe_context.rs`: bounded interpretation coverage and ordered history.
 - `src/ai/web.rs`: search requests, response validation, and evidence retention.
 - `src/ai/retrieval.rs`: optional local advisory parsing and exact-version matching.
 - `src/model/ai.rs` and `src/report/ai.rs`: separate data and console presentation.

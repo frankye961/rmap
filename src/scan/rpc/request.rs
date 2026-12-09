@@ -9,12 +9,12 @@ pub(super) fn append_u32(_buffer: &mut Vec<u8>, _value: u32) {
 }
 
 /// Build a 40-byte portmapper v2 NULL call with AUTH_NONE and no TCP framing.
-pub(super) fn build_portmapper_null_call(_xid: u32) -> Vec<u8> {
+pub(in crate::scan) fn build_portmapper_null_call(_xid: u32) -> Vec<u8> {
     build_rpc_call(_xid, PORTMAPPER_PROGRAM, PORTMAPPER_VERSION, NULL_PROCEDURE)
 }
 
 /// Build a portmapper v2 DUMP call with AUTH_NONE, without a TCP record marker.
-pub(super) fn build_portmapper_dump_call(_xid: u32) -> Vec<u8> {
+pub(in crate::scan) fn build_portmapper_dump_call(_xid: u32) -> Vec<u8> {
     build_rpc_call(_xid, PORTMAPPER_PROGRAM, PORTMAPPER_VERSION, DUMP_PROCEDURE)
 }
 

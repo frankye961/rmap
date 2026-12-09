@@ -41,7 +41,7 @@ implemented; policy evaluation, machine-readable export, and comparison remain p
 | Evidence | Measured states, timings, raw passive banners, bounded HTTP metadata and MQTT/Kafka request/reply evidence, diagnostics, structured service information |
 | Assessment capture | In-memory run identity and settings, target timestamps and worker limits, complete and partial scan results |
 | Markdown reports | Opt-in report per completed target, with full scan counts, confirmed-open ports (including unidentified services), and optional AI interpretation |
-| AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
+| AI research | Optional AI interpretation with Brave web evidence and optional local advisories |
 
 Release **2.0.0** adds explicitly enabled AI-directed protocol probes and readable
 explanations of their outcomes. The model chooses fixed native tools and receives
@@ -51,8 +51,9 @@ Service coverage is finite and further fixes remain planned; this release does
 not imply that every service or security property can be assessed. See the
 [assessment guide](docs/active-assessment.md) and [release notes](docs/releases/2.0.0.md).
 
-`--ai --active` gives the model four bounded native tools: HTTP HEAD, TCP greeting
-collection, MQTT CONNECT, and Kafka ApiVersions. It sees measured service evidence,
+`--ai --active` exposes registered native tools through a shared `ServiceProbe` trait:
+HTTP/HTTPS HEAD, TCP greeting collection, MQTT CONNECT, Kafka ApiVersions,
+portmapper NULL/DUMP, NFSv3 NULL, and SMB2 NEGOTIATE. It sees measured service evidence,
 chooses appropriate tools, receives their actual results, and can request a different
 supported check. Every observed-open TCP port appears in coverage, including gaps
 when the model stops or limits are reached. Reports retain model tool-call IDs and
@@ -163,9 +164,15 @@ outcomes in those guides are predictions, not recorded findings.
 
 ## Optional AI research
 
+The architecture separates model decisions, provider adapters, and native probe
+execution. The current build ships a DeepSeek adapter; other provider adapters and
+multi-model routing are future work. Changing a model identifier or base URL alone
+does not guarantee compatibility with another provider. See
+[provider boundaries](docs/ai-integration.md#provider-boundary).
+
 Add `--ai` to request interpretation after measured results. Configure a local
 `.env` using [`.env.example`](.env.example), or export the same variables.
-`RMAP_AI_API_KEY` and `RMAP_AI_MODEL` configure DeepSeek;
+`RMAP_AI_API_KEY` and `RMAP_AI_MODEL` configure the selected model connection;
 `RMAP_SEARCH_API_KEY` separately enables Brave web research.
 
 For authorized active follow-ups, add `--active` explicitly:
@@ -202,6 +209,7 @@ and the [recorded console example](docs/examples.md).
 | [1.0.0 release notes](docs/releases/1.0.0.md) | Markdown assessment reports, CLI behavior, validation, and limits |
 | [0.8.2 release notes](docs/releases/0.8.2.md) | Broader service coverage, supervised AI-development experiment, validation, and limits |
 | [Project layout](docs/project-layout.md) | Source responsibilities, constants, and test organization |
+| [Probe contract and coverage](docs/probe-architecture.md) | Shared native interface, registration, implemented protocols, and coverage roadmap |
 | [AI integration](docs/ai-integration.md) | Settings, prompts, search bounds, and optional local advisories |
 | [Research](docs/research.md) | Research direction and reproducible experiment guidance |
 | [Learning guides](docs/README.md#protocol-learning-guides) | SYN, HTTPS, RPC, NFS, and SMB explanations and primary sources |

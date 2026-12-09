@@ -1,4 +1,4 @@
-//! Settings for explicitly requested DeepSeek analysis and public web search.
+//! Settings for explicitly requested AI analysis and public web search.
 
 use std::env;
 use std::fs;

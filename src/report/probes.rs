@@ -190,6 +190,21 @@ pub(super) fn response_detail(response: &ProbeResponse) -> String {
             if let Some(error) = &result.evidence.error {
                 detail.push_str(&format!("; {error}"));
             }
+            if let Some(mappings) = &result.rpc_mappings {
+                detail.push_str("; advertised RPC registrations (not probed): ");
+                detail.push_str(
+                    &mappings
+                        .iter()
+                        .map(|entry| {
+                            format!(
+                                "program {} v{} transport {} port {}",
+                                entry.program, entry.program_version, entry.protocol, entry.port
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
             detail
         }
     }
@@ -222,12 +237,7 @@ fn http_detail(result: &HttpProbeResult) -> String {
 }
 
 fn operation(kind: ProbeKind) -> &'static str {
-    match kind {
-        ProbeKind::HttpHead => "HTTP HEAD /",
-        ProbeKind::TcpBanner => "TCP greeting",
-        ProbeKind::MqttConnect => "MQTT CONNECT",
-        ProbeKind::KafkaApiVersions => "Kafka APIs",
-    }
+    crate::scan::probes::definition(kind).label
 }
 
 fn elapsed(duration: Option<Duration>) -> String {

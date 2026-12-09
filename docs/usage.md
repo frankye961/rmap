@@ -66,6 +66,9 @@ After installation, `rmap --help` prints the startup banner with version
 
 ## CLI options
 
+For explicitly enabled model-selected follow-ups, see [active assessment](active-assessment.md).
+The current model adapter is described under [provider boundaries](ai-integration.md#provider-boundary).
+
 | Option | Meaning |
 | --- | --- |
 | `--tcp` | Select TCP; normal connect scanning unless `--syn`, `--ack`, or `--fin` is also supplied (TCP is the default) |
@@ -79,7 +82,7 @@ After installation, `rmap --help` prints the startup banner with version
 | `--timeout-ms MILLISECONDS` | Optional positive timeout for network operations; defaults to `1000` ms |
 | `--concurrency N` | Maximum simultaneous probes; defaults to `256`, accepts `1` through `1024` |
 | `--report-dir DIRECTORY` | Save a Markdown report per successfully completed target to an existing directory; never overwrite existing files |
-| `--ai` | Request DeepSeek interpretation after the scan report |
+| `--ai` | Request AI interpretation after the scan report |
 | `--help`, `-h` | Show command syntax without scanning |
 
 Only `--target` is required. Without a transport flag, rmap uses TCP. Without `--ports`, it selects ports 1–65535. Without `--timeout-ms`, it uses 1000 ms. `--tcp` and `--udp` cannot be combined or repeated. Each of `--syn`, `--ack`, and `--fin` works alone or with `--tcp` in either order; techniques cannot be combined, repeated, or used with `--udp`. Explicit `--ports` and `--timeout-ms` flags still require valid, nonempty values; invalid input stops the run before any connection attempt.
@@ -333,10 +336,10 @@ For example, `220 mail.example.test ESMTP Exim 4.98` identifies SMTP, Exim, and 
 
 ## Enable public CVE and exploit research
 
-Create `.env` in the directory from which you run rmap using [`.env.example`](../.env.example) as a template. Configure the existing DeepSeek key, model and optional endpoint, then add the separate Brave Search key:
+Create `.env` in the directory from which you run rmap using [`.env.example`](../.env.example) as a template. Configure the selected adapter's key, model and optional endpoint, then add the separate Brave Search key:
 
 ```dotenv
-RMAP_AI_API_KEY=your_deepseek_api_key
+RMAP_AI_API_KEY=your_provider_api_key
 RMAP_AI_MODEL=your_chosen_model_identifier
 RMAP_SEARCH_API_KEY=your_brave_search_api_key
 RMAP_AI_TIMEOUT_MS=60000
@@ -348,7 +351,7 @@ The values above are placeholders. Keys are separate credentials for separate HT
 rmap --tcp --target 192.0.2.21 --ports 80,22,21,8080,443,111,139,445,2409,8000 --timeout-ms 1000 --ai
 ```
 
-AI settings are validated before scanning so configuration errors are visible early. Such errors disable only the AI phase. The measured report prints before any model or web research requests; a separate status message announces the start of the AI phase and its session timeout. DeepSeek can identify product/version text in observations, search for CVEs and affected versions, and look for public Exploit-DB references. The report displays its interpretation, actual retrieved source links, and research notices separately. Search snippets and model judgments are not confirmation of vulnerability or exploit applicability. The program does not download or execute exploit code.
+AI settings are validated before scanning so configuration errors are visible early. Such errors disable only the AI phase. The measured report prints before any model or web research requests; a separate status message announces the start of the AI phase and its session timeout. The model can identify product/version text in observations, search for CVEs and affected versions, and look for public Exploit-DB references. The report displays its interpretation, actual retrieved source links, and research notices separately. Search snippets and model judgments are not confirmation of vulnerability or exploit applicability. The program does not download or execute exploit code.
 
 Research is bounded to eight observed outcomes, six search calls, four results per search, and eight model calls. Open ports receive priority in the observation limit. A scan of more ports can therefore display measurements that do not reach the AI prompt. The total AI timeout includes tool and model calls; increase an existing 15000 ms setting when needed for research.
 
@@ -364,11 +367,11 @@ See the [recorded TCP run](examples.md). Its full console output is under the ex
 | Waiting after measured results appear | With `--ai`, the separate research phase can run until `RMAP_AI_TIMEOUT_MS` expires |
 | Old behavior after rebuilding | Reinstall, or run `./target/release/rmap` directly |
 | Search key reported missing | Use the exact name `RMAP_SEARCH_API_KEY`, save the file as `.env`, and launch from the directory containing it |
-| Only a DeepSeek key is configured | Add the separate Brave Search key for public web research |
+| Only a model-provider key is configured | Add the separate Brave Search key for public web research |
 | Key exists in `.env.example` only | Copy the template to `.env`; the application does not read `.env.example` |
 | Shell-style `export KEY=value` inside `.env` | Use plain `KEY=value`; the current file parser does not recognize `export` prefixes |
 | Unexpected settings | Nonempty exported environment variables take precedence over file settings; legacy aliases are also accepted |
-| Web search HTTP failure | Check the search key, provider plan, connectivity and rate limits; the DeepSeek key cannot authenticate Brave requests |
+| Web search HTTP failure | Check the search key, provider plan, connectivity and rate limits; the model-provider key cannot authenticate Brave requests |
 | AI research timeout | Increase `RMAP_AI_TIMEOUT_MS`; measured scan results remain available |
 | No CVEs or exploit references returned | Check research notes and source coverage; missing evidence does not prove a service is unaffected |
 

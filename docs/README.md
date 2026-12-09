@@ -18,6 +18,7 @@ uncertainty and model interpretation remain distinct.
 - [Architecture](architecture.md): control flow, models and evidence boundaries.
 - [Project layout](project-layout.md): module map, constants and offline tests.
 - [Assessment record](assessment-record.md): run/target capture, worker metadata, failure semantics, and per-target Markdown reports.
+- [Probe contract and coverage](probe-architecture.md): shared native trait, adapters, metadata, and staged protocol coverage.
 - [Bounded active assessment](active-assessment.md): `--ai --active`, protocol-specific AI tool calls, measured feedback, and native execution, every-open-TCP-port coverage, stored outcomes, failure semantics, and reporting limits.
 - [2.0.0 release notes](releases/2.0.0.md): bounded AI-directed native probes, measured feedback, explanatory reports, and known limitations.
 - [1.1.0 release notes](releases/1.1.0.md): open-port tables, saved AI interpretation, pinned Rust, and portable Codex workflows.

@@ -104,22 +104,46 @@ pub(crate) async fn execute_http_head(
     _target: SocketAddrV4,
     _deadline: Instant,
 ) -> Result<HttpProbeResult, String> {
-    execute_http_head_with(_target, _deadline, |_client, _request| async move {
-        let _response = _client.execute(_request).await?;
-        Ok(response_result(
-            _response.version(),
-            _response.status(),
-            _response.headers(),
-            false,
-        ))
-    })
-    .await
+    execute_http_head_with(_target, _deadline, exchange_head).await
+}
+
+pub(crate) async fn execute_https_head(
+    target: SocketAddrV4,
+    deadline: Instant,
+) -> Result<HttpProbeResult, String> {
+    execute_head_with(target, deadline, true, exchange_head).await
+}
+
+async fn exchange_head(
+    client: Client,
+    request: Request,
+) -> Result<HttpProbeResult, reqwest::Error> {
+    let is_https = request.url().scheme() == "https";
+    let response = client.execute(request).await?;
+    Ok(response_result(
+        response.version(),
+        response.status(),
+        response.headers(),
+        is_https,
+    ))
 }
 
 /// Inject the exchange in offline tests; request preparation and deadline enforcement stay shared.
 async fn execute_http_head_with<F>(
     _target: SocketAddrV4,
     _deadline: Instant,
+    _exchange: impl FnOnce(Client, Request) -> F,
+) -> Result<HttpProbeResult, String>
+where
+    F: Future<Output = Result<HttpProbeResult, reqwest::Error>>,
+{
+    execute_head_with(_target, _deadline, false, _exchange).await
+}
+
+async fn execute_head_with<F>(
+    _target: SocketAddrV4,
+    _deadline: Instant,
+    is_https: bool,
     _exchange: impl FnOnce(Client, Request) -> F,
 ) -> Result<HttpProbeResult, String>
 where
@@ -134,8 +158,12 @@ where
         .build()
         .map_err(|error| format!("HTTP client initialization failed: {error}"))?;
     let _sock_target = SocketAddr::V4(_target);
-    let _req = head_request(&_client, _sock_target)
-        .map_err(|error| format!("HTTP HEAD request preparation failed: {error}"))?;
+    let _req = if is_https {
+        https_head_request(&_client, _sock_target)
+    } else {
+        head_request(&_client, _sock_target)
+    }
+    .map_err(|error| format!("HTTP HEAD request preparation failed: {error}"))?;
 
     if Instant::now() >= _deadline {
         return Err(HTTP_DEADLINE_ERROR.into());

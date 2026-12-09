@@ -85,6 +85,7 @@ pub(super) fn finish(
         }
     };
     ServiceProbeOutcome {
+        rpc_mappings: None,
         information,
         evidence,
     }

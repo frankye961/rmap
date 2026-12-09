@@ -19,6 +19,7 @@ fn protocol(
         request,
         elapsed: Duration::from_millis(5),
         result: Ok(ServiceProbeOutcome {
+            rpc_mappings: None,
             information: service.map(|name| map_tcp_service(name, None, None, Some(observation))),
             evidence: ServiceProbeEvidence {
                 protocol: kind.name().into(),
