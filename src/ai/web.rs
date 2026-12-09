@@ -50,7 +50,7 @@ impl WebSearch {
         let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let mut notes = state.notes.clone();
         if self.api_key.is_none() {
-            notes.push("Live web research unavailable: set RMAP_SEARCH_API_KEY to a Brave Search API key. The DeepSeek key does not provide web access.".into());
+            notes.push("Live web research unavailable: set RMAP_SEARCH_API_KEY to a Brave Search API key. The model provider key does not provide web access.".into());
         } else if state.queries.is_empty() {
             notes.push("The model did not run a web search; no online CVE or exploit lookup was performed.".into());
         } else {

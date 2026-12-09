@@ -34,3 +34,15 @@ pub fn map_portmapper_service(program: u32, version: u32) -> ServiceInformation 
         )),
     )
 }
+
+/// DUMP is a registration advertisement, not NULL success or a second set of scan observations.
+pub fn map_portmapper_dump_service(entries: usize) -> ServiceInformation {
+    map_tcp_service(
+        "rpcbind",
+        None,
+        None,
+        Some(&format!(
+            "Portmapper v2 DUMP; {entries} advertised registrations (not probed)"
+        )),
+    )
+}

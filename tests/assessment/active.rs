@@ -62,15 +62,29 @@ fn execute<'a>(
     })
 }
 fn response(kind: ProbeKind) -> ProbeResponse {
-    if kind == ProbeKind::HttpHead {
-        return http_fixture().into();
+    if matches!(kind, ProbeKind::HttpHead | ProbeKind::HttpsHead) {
+        let mut reply = http_fixture();
+        reply.response.is_https = kind == ProbeKind::HttpsHead;
+        reply.information.service = Some(
+            if reply.response.is_https {
+                "https"
+            } else {
+                "http"
+            }
+            .into(),
+        );
+        return reply.into();
     }
     let service = match kind {
         ProbeKind::MqttConnect => "mqtt",
         ProbeKind::KafkaApiVersions => "kafka",
+        ProbeKind::PortmapperNull | ProbeKind::PortmapperDump => "rpcbind",
+        ProbeKind::NfsNull => "nfs",
+        ProbeKind::SmbNegotiate => "smb",
         _ => "ssh",
     };
     ServiceProbeOutcome {
+        rpc_mappings: None,
         information: Some(map_tcp_service(
             service,
             None,
@@ -425,4 +439,52 @@ fn tool_arguments_cannot_override_the_operation_or_add_payloads_or_audit_identif
     proposal.id = "valid-id".into();
     proposal.arguments["reason"] = json!(" ");
     assert!(super::decode_call(&proposal).is_err());
+}
+
+#[tokio::test]
+async fn every_registered_operation_passes_through_the_same_scope_budget_and_feedback_path() {
+    let (_, settings, mut target, _) = fixture();
+    let calls = crate::scan::probes::registered()
+        .iter()
+        .map(|probe| call(probe.kind().name(), probe.kind().name(), 9000))
+        .collect();
+    let mut model = Scripted {
+        turns: VecDeque::from([calls, vec![]]),
+        ..Default::default()
+    };
+    assess_target_with(config(9), &settings, &mut target, &mut model, execute)
+        .await
+        .unwrap();
+    assert_eq!(target.probe_outcomes.len(), 9);
+    assert_eq!(model.feedback[1].len(), 9);
+    assert!(
+        target
+            .probe_outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, ProbeOutcome::Attempted { .. }))
+    );
+    assert!(
+        model.feedback[1]
+            .iter()
+            .all(|feedback| feedback.result["endpoint"] == "192.0.2.10:9000")
+    );
+    let mut request = fixture().0;
+    request.kind = ProbeKind::PortmapperDump;
+    let mut response = match response(ProbeKind::PortmapperDump) {
+        ProbeResponse::Protocol(reply) => reply,
+        _ => panic!("Expected a protocol result"),
+    };
+    response.rpc_mappings = Some(vec![crate::model::rpc::RpcMapping {
+        program: 100003,
+        program_version: 3,
+        protocol: 6,
+        port: 2049,
+    }]);
+    let feedback = super::outcome_feedback(&ProbeOutcome::Attempted {
+        request,
+        elapsed: Duration::ZERO,
+        result: Ok(ProbeResponse::Protocol(response)),
+    });
+    assert_eq!(feedback["advertised_rpc_registrations"][0]["port"], 2049);
+    assert_eq!(feedback["rpc_endpoints_probed"], false);
 }

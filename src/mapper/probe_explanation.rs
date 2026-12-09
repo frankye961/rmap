@@ -56,59 +56,25 @@ pub fn explain(outcome: &ProbeOutcome) -> ProbeExplanation {
 }
 
 fn attack_surface(kind: ProbeKind, response: &ProbeResponse) -> &'static str {
-    match kind {
-        ProbeKind::HttpHead => {
-            "A responding HTTP interface is an application entry point. Missing access controls could expose sensitive routes; review authentication and authorization. HEAD alone did not test these or confirm an attack path."
-        }
-        ProbeKind::TcpBanner => {
-            "The responding service exposes a connection entry point and possibly self-reported product/version information. Review the identified protocol's authentication and configuration; a greeting does not confirm an attack path."
-        }
-        ProbeKind::MqttConnect => match response {
+    if kind == ProbeKind::MqttConnect {
+        return match response {
             ProbeResponse::Protocol(reply) if reply.evidence.response.get(3) == Some(&0) => {
                 "The broker accepted this CONNECT without credentials. This establishes session acceptance for this probe, not permission to publish, subscribe, or read messages. Permissive message ACLs could allow unauthorized reading or publishing; those permissions were not tested."
             }
             _ => {
                 "The broker refused this CONNECT; this attempt did not establish an accepted session. The MQTT endpoint remains reachable, but no bypass or message access was demonstrated. Review the recorded refusal and intended access policy."
             }
-        },
-        ProbeKind::KafkaApiVersions => {
-            "The endpoint answered a credential-free API capability request. Permissive topic ACLs could expose data or allow unauthorized publishing. API negotiation does not prove access to topics, messages, or administrative operations; those permissions were not tested."
-        }
+        };
     }
+    crate::scan::probes::definition(kind).attack_surface
 }
 
 fn operation(kind: ProbeKind) -> &'static str {
-    match kind {
-        ProbeKind::HttpHead => {
-            "request plain HTTP HEAD / over TCP; no response body, redirects, proxy, or credentials."
-        }
-        ProbeKind::TcpBanner => {
-            "connect over TCP and read a bounded server greeting without sending application data."
-        }
-        ProbeKind::MqttConnect => {
-            "send MQTT 3.1.1 CONNECT with a clean session and no credentials; attempt DISCONNECT if accepted. No publish or subscribe operation."
-        }
-        ProbeKind::KafkaApiVersions => {
-            "send a Kafka ApiVersions v0 metadata request with a correlation ID. No topic, message, or administrative operation."
-        }
-    }
+    crate::scan::probes::definition(kind).operation
 }
 
 fn limitations(kind: ProbeKind) -> &'static str {
-    match kind {
-        ProbeKind::HttpHead => {
-            "A HEAD response does not test login, application authorization, response bodies, TLS, or vulnerabilities."
-        }
-        ProbeKind::TcpBanner => {
-            "A greeting is self-reported identity evidence; authentication, cryptographic configuration, and vulnerabilities were not tested."
-        }
-        ProbeKind::MqttConnect => {
-            "CONNECT acceptance alone does not establish publish/subscribe permissions. Broker software version, TLS, and vulnerabilities were not tested."
-        }
-        ProbeKind::KafkaApiVersions => {
-            "Advertised API versions are capabilities, not the broker release version. Topic access, authentication, TLS, and vulnerabilities were not tested."
-        }
-    }
+    crate::scan::probes::definition(kind).limits
 }
 
 fn response_explanation(kind: ProbeKind, response: &ProbeResponse) -> (String, String) {
@@ -161,16 +127,7 @@ fn response_explanation(kind: ProbeKind, response: &ProbeResponse) -> (String, S
 }
 
 fn validation(kind: ProbeKind) -> &'static str {
-    match kind {
-        ProbeKind::TcpBanner => "A supported greeting parser recognized the collected bytes.",
-        ProbeKind::MqttConnect => {
-            "Parsed MQTT CONNACK; checked header, clean-session flags, and return code."
-        }
-        ProbeKind::KafkaApiVersions => {
-            "Parsed Kafka ApiVersions v0; checked frame length, matching correlation ID, and API entries/version ranges."
-        }
-        ProbeKind::HttpHead => "Parsed an HTTP response.",
-    }
+    crate::scan::probes::definition(kind).validation
 }
 
 fn identity(info: &ServiceInformation) -> String {

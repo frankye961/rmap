@@ -24,8 +24,8 @@ This explanation does not authorize extra implementation beyond the request.
 
 Current priority: finish the native bounded active-probing workflow before
 building MCP integration, a Python script runner, or external-tool loading.
-The native workflow now exposes HTTP HEAD, TCP greeting, MQTT CONNECT, and Kafka
-ApiVersions through actual Rig tool calls, measured feedback, and finite model
+The native workflow exposes registered HTTP/HTTPS HEAD, TCP greeting, MQTT, Kafka,
+portmapper NULL/DUMP, NFSv3 NULL, and SMB2 NEGOTIATE operations through actual Rig tool calls, measured feedback, and finite model
 turns. Continue validating this lifecycle before expanding tools: explicit opt-in,
 eligibility, duplicates, budgets/deadlines, execution, evidence, and reporting.
 Contracts and guardrails alone do not mean
@@ -92,7 +92,7 @@ further tooling work is deferred unless the owner explicitly changes priorities.
 - TCP refusal/matched SYN reset means closed for the tested attempt. Timeouts do
   not prove filtering. UDP/FIN silence is open-or-filtered. ACK resets mean
   unfiltered, not open or closed. Local failures remain undetermined.
-- Optional Rig/DeepSeek interpretation and bounded Brave web research use existing
+- Optional AI interpretation through Rig and bounded Brave web research use existing
   configuration. `--ai` alone interprets completed scan evidence. `--ai --active`
   additionally enables bounded AI-selected native protocol tools with measured
   feedback for observed-open TCP endpoints; it does not execute attacks. Service/version/CVE
@@ -113,12 +113,12 @@ further tooling work is deferred unless the owner explicitly changes priorities.
 - Native probe contracts live in `model/active_probe.rs`. The deterministic
   `assessment/validation.rs` gate requires explicit permission, exact selected scope,
   a completed successful target scan, and confirmed-open TCP connect/SYN evidence.
-  `assessment/execution.rs` reserves before calling `scan/follow_up.rs`; completed
+  `assessment/execution.rs` reserves before calling `scan/probes/`; completed
   rejections, HTTP/protocol evidence, errors, and timing are stored separately in
   `TargetAssessment.probe_outcomes`. Original measurements are unchanged.
-- `assessment/active.rs` offers every unique open TCP port to the model, with bounded
+- `assessment/active/` offers every unique open TCP port to the model, with bounded
   service/product/version/banner context, in batches of at most 16. `ai/probes.rs`
-  registers four fixed Rig function tools and returns actual executor results to
+  builds Rig tools from the shared native registry and returns executor results to
   the same conversation with original call/provider identifiers. The model can
   select another supported operation after feedback. Do not replace omissions
   with HTTP or treat a prompt's claim as evidence of execution.
@@ -131,8 +131,9 @@ further tooling work is deferred unless the owner explicitly changes priorities.
   suppress an explicitly requested fresh check.
 - Native tools accept only endpoint and bounded reason, not payloads, credentials,
   commands, URLs or custom paths. HTTP HEAD disables proxies, redirects and retries.
-  TCP greeting collection sends no application data. MQTT/Kafka reuse their existing
-  bounded protocol probes. Model-provided instructions cannot expand tool authority.
+  HTTPS HEAD retains certificate verification. TCP greeting collection sends no
+  application data. MQTT/Kafka reuse existing bounded exchanges; RPC/NFS/SMB
+  preserve their validators and bounds. Model text cannot expand tool authority.
 - `active_coverage` accounts for every open TCP port, including identified services,
   errors, rejections, omissions and interrupted execution. Call IDs are assigned
   from the provider transcript by the coordinator and retained in reports. Changing
@@ -151,6 +152,23 @@ Future AI work should explain potential attack categories, prerequisites, eviden
 impact, and mitigations for authorized defensive assessment. Do not invent a
 percentage chance of compromise. Active/disruptive testing is not authorized by
 the project's general direction; implement/run it only for an explicitly scoped task.
+
+## Probe and model extension boundaries
+
+Every model-selectable native operation implements `ServiceProbe` in `scan/probes/`.
+The shared registry supplies execution, strict tool metadata, and reporting labels;
+protocol-specific encoders and parsers remain separate. Use the existing catalog
+and service mappers instead of adding independent dispatch/description switches.
+Automatic identification retains candidate/greeting behavior; the common adapters
+reuse its protocol primitives. Scope authorization remains in assessment code.
+RPC DUMP entries are advertisements, never new scan targets or measured open ports.
+
+AI architecture and general documentation are provider-neutral. The current
+executable still ships only a DeepSeek adapter, isolated in `ai/providers/`.
+Do not imply other providers or multi-model routing are supported before they are
+implemented and tested. Keep provider parameters out of common decision/research
+loops. Future routers must share native limits, not multiply per-model budgets.
+See [probe contract and coverage](docs/probe-architecture.md).
 
 ## Planned Python assessment tools
 

@@ -44,6 +44,7 @@ src/
 │   ├── mqtt.rs                 MQTT CONNECT encoding and CONNACK validation
 │   ├── kafka.rs                Kafka ApiVersions framing and correlation validation
 │   ├── probe.rs                Shared bounded stream I/O preserving partial responses
+│   ├── probes/                 ServiceProbe contract, registry, metadata, and fixed adapters
 │   ├── http.rs                 HTTP/HTTPS HEAD probes and header parsing
 │   ├── http/{constants,evidence}.rs  Candidate/budget constants and selected response-header capture
 │   ├── nfs.rs                  NFSv3 NULL using shared RPC exchange
@@ -85,7 +86,11 @@ src/
 │   ├── constants.rs            Session, prompt and web-evidence bounds
 │   ├── prompt.rs               Observation/advisory formatting
 │   ├── prompts/research.txt    Research instructions with bound placeholders
-│   ├── service.rs              Rig/DeepSeek orchestration and error handling
+│   ├── service.rs              Provider-neutral research preparation and result assembly
+│   ├── providers/              Selected provider construction and request options
+│   ├── errors.rs               Shared sanitized provider errors
+│   ├── probes.rs               Tool conversation and model decision adapter
+│   ├── probe_context.rs        Bounded coverage/history for interpretation
 │   ├── web.rs                  Brave search tool and retained evidence
 │   └── retrieval.rs            Optional local advisory lookup
 └── utils/
@@ -144,3 +149,14 @@ Run the commands in [the README](../README.md#development). Test streams and fak
 probes exercise framing, deadlines, result preservation and task scheduling
 without contacting a host or AI provider. Live interoperability and performance
 remain separate controlled-lab work.
+
+## Active coordination and native probe extensions
+
+`src/assessment/active/mod.rs` owns the bounded batch loop and `ProbeModel` interface.
+Its `calls.rs`, `coverage.rs`, `context.rs`, and `feedback.rs` separate untrusted
+argument validation/execution, state transitions, model context, and result mapping.
+`src/scan/probes/` contains the `ServiceProbe` trait and a native registry; the
+catalog supplies tool descriptions and reporting metadata. Its HTTP, messaging,
+RPC, SMB, and greeting adapters reuse existing protocol encoders/parsers.
+See [probe architecture](probe-architecture.md). Automatic identification retains
+its existing candidate selection and greeting-precedence path in `tcp/service.rs`.

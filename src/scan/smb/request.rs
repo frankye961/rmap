@@ -5,7 +5,7 @@ use crate::model::smb::{Smb2Header, Smb2Request, Smb2RequestBody};
 
 /// Assemble a structured SMB2 NEGOTIATE request offering dialects 2.0.2 and 2.1.
 /// Byte encoding and Direct TCP framing are separate steps.
-pub(super) fn build_smb_negotiate_request(
+pub(in crate::scan) fn build_smb_negotiate_request(
     _message_id: u64,
     _client_guid: [u8; 16],
 ) -> Result<Smb2Request, String> {
@@ -100,7 +100,7 @@ fn encode_smb2_request_body(_body: &Smb2RequestBody) -> Result<Vec<u8>, String> 
     Ok(_encoded_body)
 }
 
-pub(super) fn encode_smb2_request(_request: &Smb2Request) -> Result<Vec<u8>, String> {
+pub(in crate::scan) fn encode_smb2_request(_request: &Smb2Request) -> Result<Vec<u8>, String> {
     let _encoded_header = encode_smb2_header(&_request.header)?;
     let _encoded_body = encode_smb2_request_body(&_request.body)?;
     let _encoded_request = [_encoded_header, _encoded_body].concat();

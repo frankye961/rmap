@@ -439,3 +439,26 @@ fn empty_response_headers_preserve_status_and_protocol_without_inventing_softwar
         assert!(probe.observation.is_none());
     }
 }
+
+#[tokio::test]
+async fn explicit_https_operation_uses_tls_on_any_authorized_port_without_reading_a_body() {
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    let target = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 10), 9444);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let result = super::execute_head_with(target, deadline, true, |_, request| async move {
+        assert_eq!(request.url().scheme(), "https");
+        assert_eq!(request.url().port(), Some(9444));
+        assert_eq!(request.method(), reqwest::Method::HEAD);
+        assert_eq!(request.url().path(), "/");
+        Ok(response_result(
+            Version::HTTP_11,
+            StatusCode::OK,
+            &HeaderMap::new(),
+            true,
+        ))
+    })
+    .await
+    .unwrap();
+    assert!(result.response.is_https);
+    assert_eq!(result.information.service.as_deref(), Some("https"));
+}

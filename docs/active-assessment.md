@@ -15,7 +15,7 @@ rmap --tcp --target 192.0.2.10 --ports 22,80,1883,9080,9092 --timeout-ms 1000 \
 ```
 
 This is a documentation example, not a measured experiment. Substitute your
-explicitly authorized lab target. Existing DeepSeek settings apply; see
+explicitly authorized lab target. Existing AI connection settings apply; see
 [AI integration](ai-integration.md). Active mode requires `--ai` and TCP connect
 or SYN discovery. UDP, ACK, and FIN do not establish the required confirmed-open
 TCP service evidence and are rejected by CLI validation. `--ai` alone remains
@@ -47,6 +47,11 @@ requested fresh check. Existing evidence is not counted as AI-executed work.
 | `http_head` | Plain HTTP `HEAD /` over TCP | No HTTPS selection by port, custom URL/path, credentials, proxy, redirects, body, or protocol retries |
 | `mqtt_connect` | Existing MQTT 3.1.1 clean-session CONNECT and CONNACK validation; disconnect accepted session | No authentication guesses, publishing, subscriptions, or persistent session; protocol level is not software version |
 | `kafka_api_versions` | Existing Kafka ApiVersions v0 metadata exchange | No topics, messages, credentials, or administrative writes; API ranges are not software version |
+| `https_head` | HTTPS `HEAD /` with normal certificate validation | No certificate bypass, TLS audit, custom hostname, or arbitrary path; IP/name mismatch may prevent a response |
+| `portmapper_null` | Portmapper v2 NULL over TCP | RPC program/version evidence, not software identity or authorization |
+| `portmapper_dump` | Bounded portmapper v2 registration DUMP | Advertised program/version/transport/port records stay unprobed; no scope expansion |
+| `nfs_null` | Argument-free NFSv3 NULL over TCP | No mount, export enumeration, filesystem access, or writes |
+| `smb_negotiate` | Bounded SMB2 NEGOTIATE over Direct TCP | Dialect/negotiation evidence; no login, share enumeration, or file access |
 
 Rig sends actual function definitions to the provider. Each call accepts only an
 exact IPv4 endpoint and a reason of 1–512 characters. The coordinator derives the
@@ -86,10 +91,10 @@ Automatic identification has no complete attempt history; missing metadata must
 not be interpreted as proof that no earlier network request occurred.
 
 `assessment/execution.rs` reserves first, starts timing, invokes the fixed dispatch
-in `scan/follow_up.rs`, and stores the outcome. Effective execution deadline is
+in `scan/probes/`, and stores the outcome. Effective execution deadline is
 min(session deadline, now + scan timeout); it cannot extend the session. Operations
-run under `timeout_at` and expiry is rechecked after completion. Protocol adapters
-reuse existing validation/mapping rather than inventing a second scanner.
+run under `timeout_at` and expiry is rechecked after completion. All registered operations implement `ServiceProbe`; the common executor applies
+the same absolute deadline envelope. Protocol adapters reuse existing validation/mapping rather than inventing a second scanner.
 
 TCP greeting collection retains at most 512 bytes. MQTT and Kafka reuse their
 existing bounded exchanges; partial returned replies and errors remain evidence.
@@ -156,7 +161,9 @@ reference would hide. Records include call IDs, reasons, operation descriptions,
 received evidence, processing results, and limitations; omitted records/endpoints
 are counted explicitly. Observation/error/explanation previews are capped at 512
 characters, and raw response previews at 512 input bytes. Full retained data stays
-in memory; Markdown contains every recorded follow-up explanation.
+in memory; Markdown contains every recorded follow-up explanation. Validated RPC DUMP registrations are retained
+separately as advertisements. AI feedback includes at most 16 registrations,
+with the total and omission count; these never authorize extra target probes.
 
 Original scan context remains limited to eight observations. The active conversation
 receives each returned tool result; the later interpretation is a separate bounded
@@ -181,7 +188,7 @@ duplicates, action/turn/deadline limits, cancellation, omissions, multi-batch co
 partial protocol errors, escaping, reporting order, and unchanged scan observations.
 No live scans or AI/provider requests were made for this change.
 
-Live DeepSeek tool-calling interoperability, model choices, target protocol behavior,
+Live provider tool-calling interoperability, model choices, target protocol behavior,
 and on-wire timing remain unverified. Next, run a controlled authorized lab with SSH,
 HTTP, MQTT, and Kafka endpoints: retain the code revision, exact command/settings,
 reports, target configurations, and packet captures. Check that recorded tool IDs
@@ -189,3 +196,10 @@ map to actual protocol-specific exchanges and that returned results inform subse
 choices. Compare expected choices with measured behavior; do not assume success from
 this example. Remaining protocol coverage, external tools/MCP, policy comparison,
 historical storage, and exploit execution are outside this change.
+
+## Extension contract
+
+See [probe architecture and coverage](probe-architecture.md) for the `ServiceProbe`
+contract, registry, metadata, source locations, and staged protocol roadmap. The
+current provider adapter is an implementation detail of AI connection settings;
+new native probes do not require provider-specific orchestration changes.

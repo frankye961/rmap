@@ -13,14 +13,24 @@ use std::time::{Duration, Instant};
 pub enum ProbeKind {
     /// Plain HTTP HEAD on `/` over TCP; HTTPS is not implied by the destination port.
     HttpHead,
+    HttpsHead,
+    PortmapperNull,
+    PortmapperDump,
+    NfsNull,
+    SmbNegotiate,
     TcpBanner,
     MqttConnect,
     KafkaApiVersions,
 }
 
 impl ProbeKind {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 9] = [
         Self::HttpHead,
+        Self::HttpsHead,
+        Self::PortmapperNull,
+        Self::PortmapperDump,
+        Self::NfsNull,
+        Self::SmbNegotiate,
         Self::TcpBanner,
         Self::MqttConnect,
         Self::KafkaApiVersions,
@@ -28,6 +38,11 @@ impl ProbeKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::HttpHead => "http_head",
+            Self::HttpsHead => "https_head",
+            Self::PortmapperNull => "portmapper_null",
+            Self::PortmapperDump => "portmapper_dump",
+            Self::NfsNull => "nfs_null",
+            Self::SmbNegotiate => "smb_negotiate",
             Self::TcpBanner => "tcp_banner",
             Self::MqttConnect => "mqtt_connect",
             Self::KafkaApiVersions => "kafka_api_versions",

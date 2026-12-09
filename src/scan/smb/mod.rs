@@ -9,7 +9,8 @@ mod transport;
 
 pub(super) use constants::{INITIAL_MESSAGE_ID, MAX_REPLY_BYTES};
 pub(super) use reply::response_information;
-pub(super) use transport::probe;
+pub(super) use request::{build_smb_negotiate_request, encode_smb2_request};
+pub(super) use transport::{exchange_smb_call, frame_smb_message, probe};
 
 /// Reuse one randomly generated client identifier across this process's SMB probes.
 pub(super) fn client_guid() -> Result<[u8; 16], String> {
