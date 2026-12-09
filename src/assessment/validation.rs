@@ -1,6 +1,7 @@
-use crate::model::active_probe::{ProbeKind, ProbeRequest};
+use crate::model::active_probe::ProbeRequest;
 use crate::model::assessment::{AssessmentSettings, TargetAssessment};
 use crate::model::{PortStatus, ScanMode};
+use crate::settings::MAX_PROBE_REASON_CHARS;
 
 /// Check explicit opt-in, requested scope, and completed open-TCP evidence without changing them.
 /// Active-mode permission comes from trusted application settings, not the model or `--ai` alone.
@@ -16,9 +17,13 @@ pub fn validate_probe_request(
     }
     validate_scope(_request, _settings)?;
     validate_target(_request, _target)?;
-    match _request.kind {
-        ProbeKind::HttpHead => validate_http_head_evidence(_request, _settings, _target),
+    if _request.reason.trim().is_empty() || _request.reason.chars().count() > MAX_PROBE_REASON_CHARS
+    {
+        return Err(format!(
+            "Probe reason must contain 1 to {MAX_PROBE_REASON_CHARS} characters"
+        ));
     }
+    validate_tcp_evidence(_request, _settings, _target)
 }
 
 fn validate_scope(_request: &ProbeRequest, _settings: &AssessmentSettings) -> Result<(), String> {
@@ -48,32 +53,22 @@ fn validate_target(_request: &ProbeRequest, _target: &TargetAssessment) -> Resul
     Ok(())
 }
 
-fn validate_http_head_evidence(
+fn validate_tcp_evidence(
     _request: &ProbeRequest,
     _settings: &AssessmentSettings,
     _target: &TargetAssessment,
 ) -> Result<(), String> {
     if !matches!(_settings.method, ScanMode::Tcp | ScanMode::Syn) {
-        return Err("HTTP HEAD requires confirmed-open TCP connect or SYN evidence".into());
+        return Err("Follow-up probes require confirmed-open TCP connect or SYN evidence".into());
     }
-    let mut _matching = _target.results.iter().filter(|result| {
+    let _matching = _target.results.iter().any(|result| {
         result.port == _request.endpoint.port()
             && result.transport == ScanMode::Tcp
             && result.method == _settings.method
             && result.status == PortStatus::Open
     });
-    let Some(_first) = _matching.next() else {
+    if !_matching {
         return Err("No matching confirmed-open TCP observation for the requested port".into());
-    };
-    if std::iter::once(_first).chain(_matching).any(|result| {
-        result
-            .http_response
-            .as_ref()
-            .is_some_and(|response| !response.is_https)
-    }) {
-        return Err(
-            "A completed plain HTTP HEAD response is already recorded for this port".into(),
-        );
     }
     Ok(())
 }

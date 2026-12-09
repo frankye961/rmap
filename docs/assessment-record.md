@@ -61,9 +61,9 @@ model preserves that distinction.
 
 Follow-up actions use a separate `TargetAssessment.probe_outcomes` list, initialized
 empty for every target. The execution coordinator appends completed rejections,
-HTTP responses, and attempt errors in order without replacing `ScanResult` data.
+HTTP/protocol responses, and attempt errors in order without replacing `ScanResult` data.
 Console and Markdown presentation show these in a separate section when populated.
-`--ai --active` explicitly enables bounded model proposals and native HTTP HEAD
+`--ai --active` explicitly enables bounded AI tool calls and native protocol
 execution. `active_coverage` records effective limits and accounts for every
 observed-open TCP endpoint, including incomplete or unattempted ones. The original
 measured report is saved before planning; active sections are appended before the

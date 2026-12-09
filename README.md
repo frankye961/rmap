@@ -50,11 +50,13 @@ It also pins Rust 1.100.1 and adds portable project context and Codex workflow s
 Full structured records and raw evidence remain in memory. See the
 [assessment guide](docs/assessment-record.md) and [release notes](docs/releases/1.1.0.md).
 
-`--ai --active` enables bounded AI-proposed HTTP HEAD follow-ups and coverage of
-every observed-open TCP port. It retains per-target outcomes and separate console
-and Markdown sections. Completed HTTP/HTTPS HEAD evidence is reused; missing
-plans, exhausted limits, and probe errors remain explicit. HTTP HEAD cannot assess
-arbitrary protocols or establish that a service is safe. See
+`--ai --active` gives the model four bounded native tools: HTTP HEAD, TCP greeting
+collection, MQTT CONNECT, and Kafka ApiVersions. It sees measured service evidence,
+chooses appropriate tools, receives their actual results, and can request a different
+supported check. Every observed-open TCP port appears in coverage, including gaps
+when the model stops or limits are reached. Reports retain model tool-call IDs and
+execution outcomes separately from scan results. No HTTP request is synthesized
+to fill an omission. Coverage never establishes that a service is safe. See
 [active assessment and limits](docs/active-assessment.md).
 
 Port hints retain their separate `PORT HINT` column; only validated replies

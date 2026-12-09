@@ -24,10 +24,11 @@ This explanation does not authorize extra implementation beyond the request.
 
 Current priority: finish the native bounded active-probing workflow before
 building MCP integration, a Python script runner, or external-tool loading.
-Start with the agreed HTTP HEAD operation and complete its lifecycle: explicit
-opt-in, eligibility checks, duplicate prevention, budget/deadline enforcement,
-execution, evidence recording, bounded AI feedback, and reporting. Verify it
-before expanding the architecture. Contracts and guardrails alone do not mean
+The native workflow now exposes HTTP HEAD, TCP greeting, MQTT CONNECT, and Kafka
+ApiVersions through actual Rig tool calls, measured feedback, and finite model
+turns. Continue validating this lifecycle before expanding tools: explicit opt-in,
+eligibility, duplicates, budgets/deadlines, execution, evidence, and reporting.
+Contracts and guardrails alone do not mean
 active probing is complete. Existing tool-repository scaffolding stays intact;
 further tooling work is deferred unless the owner explicitly changes priorities.
 
@@ -93,8 +94,8 @@ further tooling work is deferred unless the owner explicitly changes priorities.
   unfiltered, not open or closed. Local failures remain undetermined.
 - Optional Rig/DeepSeek interpretation and bounded Brave web research use existing
   configuration. `--ai` alone interprets completed scan evidence. `--ai --active`
-  additionally requests bounded model plans and native plain HTTP HEAD execution
-  for observed-open TCP endpoints; it does not execute attacks. Service/version/CVE
+  additionally enables bounded AI-selected native protocol tools with measured
+  feedback for observed-open TCP endpoints; it does not execute attacks. Service/version/CVE
   matches are hypotheses for verification, not proven exploitability.
 - Assessment records retain run ID/version, wall-clock timestamps, resolved scope,
   settings, actual worker limits, observations, and partial target failures.
@@ -108,44 +109,43 @@ further tooling work is deferred unless the owner explicitly changes priorities.
   after displaying measured results. Failed/unattempted targets produce no report.
 - Markdown is not a lossless export. Timestamps/full raw evidence export, import,
   multi-position policy evaluation, remediation comparison, OS fingerprinting,
-  and richer protocol-specific model-directed probes remain later work.
-- Native probe contracts and base scope/open-TCP eligibility checks exist in
-  `model/active_probe.rs` and `assessment/validation.rs`. `assessment/execution.rs`
-  reserves requests before invoking the HTTP executor, appends each completed
-  `Rejected` or `Attempted` outcome to `TargetAssessment.probe_outcomes`, and returns
-  a borrow of the stored record. Original scan observations stay unchanged.
-  `report/probes.rs` provides separate console and Markdown sections, summaries,
-  and escaped untrusted text; empty histories add no output. Target presentation
-  and Markdown saving include these sections when populated. `assessment/active.rs`
-  connects this coordinator to `--ai --active` and `ai/probes.rs`, with strict JSON
-  model proposals in batches of at most 16. `assessment/session.rs` initializes
-  per-target limits and reserves eligible operations using the existing budget
-  helper, duplicate history, and a fixed monotonic deadline. Rejections leave
-  state unchanged. Completed plain-HTTP HEAD evidence also prevents a repeat;
-  failed automatic probes lack structured attempt history. The standalone plain
-  HTTP HEAD executor in `scan/http.rs` enforces the same deadline, disables
-  proxies/redirects/automatic protocol retries, and reuses bounded response capture.
-  Execution failure or cancellation never refunds reservations. Cancellation
-  returns no completed outcome; a future caller must retain interruption context.
-  Executor/coordinator tests use injected exchanges, not live HTTP. See
-  `docs/active-assessment.md`.
-
-The owner requires accounting for every observed-open TCP port, including identified
-services. `TargetAssessment.active_coverage` records reused HTTP/HTTPS HEAD evidence,
-attempts, and visible gaps/incomplete execution. Remaining endpoints must each appear
-exactly once in their bounded AI batch; do not silently omit ports or restrict work
-to unidentified services. `--active-max-probes` defaults to 64 and
-`--active-timeout-ms` to 60000 per target; `--timeout-ms` also caps each probe. Action
-and time limits are never silently raised to satisfy coverage. Missing AI plans,
-invalid batches, and exhausted limits remain explicit unattempted coverage.
-HTTP HEAD cannot assess arbitrary services, and coverage never means safety.
-The measured Markdown file is saved before planning; active sections are appended
-before final AI interpretation. Active failures keep scan observations intact.
-The final model context discloses totals and any omitted per-port detail. The
-interpretation stage has no native probe tool or unbounded feedback loop.
-Code-level CLI/AI wiring is authorized; live scans and provider calls are still not
-authorized merely to validate implementation. Dev-only Tokio test-util enables
-virtual-clock timeout tests without adding a runtime dependency.
+  and additional protocol-specific model-directed probes remain later work.
+- Native probe contracts live in `model/active_probe.rs`. The deterministic
+  `assessment/validation.rs` gate requires explicit permission, exact selected scope,
+  a completed successful target scan, and confirmed-open TCP connect/SYN evidence.
+  `assessment/execution.rs` reserves before calling `scan/follow_up.rs`; completed
+  rejections, HTTP/protocol evidence, errors, and timing are stored separately in
+  `TargetAssessment.probe_outcomes`. Original measurements are unchanged.
+- `assessment/active.rs` offers every unique open TCP port to the model, with bounded
+  service/product/version/banner context, in batches of at most 16. `ai/probes.rs`
+  registers four fixed Rig function tools and returns actual executor results to
+  the same conversation with original call/provider identifiers. The model can
+  select another supported operation after feedback. Do not replace omissions
+  with HTTP or treat a prompt's claim as evidence of execution.
+- Per-target defaults: 64 proposed calls and 60000 ms active time; `--timeout-ms`
+  also caps each probe. Each batch allows eight model turns, sixteen calls per
+  turn, 32 KiB decoded responses and 128 KiB outgoing history. Invalid proposals
+  consume proposal allowance; accepted operations additionally reserve native
+  budget. Limits are never raised implicitly. Endpoint/operation duplicates are
+  blocked within the active session; initial scan evidence informs but does not
+  suppress an explicitly requested fresh check.
+- Native tools accept only endpoint and bounded reason, not payloads, credentials,
+  commands, URLs or custom paths. HTTP HEAD disables proxies, redirects and retries.
+  TCP greeting collection sends no application data. MQTT/Kafka reuse their existing
+  bounded protocol probes. Model-provided instructions cannot expand tool authority.
+- `active_coverage` accounts for every open TCP port, including identified services,
+  errors, rejections, omissions and interrupted execution. Call IDs are assigned
+  from the provider transcript by the coordinator and retained in reports. Changing
+  a call ID/reason does not bypass duplicate checks. Coverage never means safety.
+- Reservations are not refunded on error or cancellation. In-progress cancellation
+  does not fabricate a completed outcome; reusing a target with active history is
+  rejected. Resume, signal handling, and crash recovery are not implemented.
+- Measured Markdown is saved before active work; coverage/outcome sections precede
+  final interpretation. AI failures keep measurements. Final interpretation gets
+  totals and at most 64 per-port bounded summaries, disclosing omissions, and has
+  no native probe tools. Tests use scripted tool conversations/injected exchanges
+  and virtual clocks; live provider/protocol interoperability remains unverified.
+  See [bounded active assessment](docs/active-assessment.md).
 
 Future AI work should explain potential attack categories, prerequisites, evidence,
 impact, and mitigations for authorized defensive assessment. Do not invent a

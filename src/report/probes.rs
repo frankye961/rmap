@@ -2,13 +2,13 @@
 
 use super::assessment::escape_table_cell;
 use super::constants::{ERROR_PREVIEW_BYTES, SCAN_TABLE_WIDTH};
-use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest};
+use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest, ProbeResponse};
 use crate::model::http::HttpProbeResult;
 use crate::utils::banner::escape_bytes;
 use std::io::{self, Write};
 use std::time::Duration;
 
-const OUTCOME_NOTE: &str = "Rejected proposals were not executed. Attempt errors do not establish a closed port. An HTTP response does not prove a vulnerability.";
+const OUTCOME_NOTE: &str = "Rejected proposals were not executed. Attempt errors do not establish a closed port. A protocol response does not prove a vulnerability.";
 
 struct ProbeView<'a> {
     request: &'a ProbeRequest,
@@ -47,7 +47,7 @@ fn write_console(output: &mut impl Write, outcomes: &[ProbeOutcome]) -> io::Resu
         writeln!(
             output,
             "  Proposed reason: {}",
-            console_text(&view.request.reason)
+            console_text(&proposal_reason(view.request))
         )?;
     }
     writeln!(output, "\n{OUTCOME_NOTE}")
@@ -73,12 +73,19 @@ pub(super) fn render_markdown(outcomes: &[ProbeOutcome]) -> String {
             operation(view.request.kind),
             view.status,
             elapsed(view.elapsed),
-            escape_table_cell(&view.request.reason),
+            escape_table_cell(&proposal_reason(view.request)),
             escape_table_cell(&view.detail),
         ));
     }
     report.push_str(&format!("\n{OUTCOME_NOTE}\n"));
     report
+}
+
+fn proposal_reason(request: &ProbeRequest) -> String {
+    match &request.tool_call_id {
+        Some(id) => format!("AI tool call {id}: {}", request.reason),
+        None => request.reason.clone(),
+    }
 }
 
 fn view(outcome: &ProbeOutcome) -> ProbeView<'_> {
@@ -95,10 +102,12 @@ fn view(outcome: &ProbeOutcome) -> ProbeView<'_> {
             result,
         } => ProbeView {
             request,
-            status: if result.is_ok() {
-                "HTTP response"
-            } else {
-                "Attempt error"
+            status: match result {
+                Ok(response) if response.error().is_none() => match response {
+                    ProbeResponse::Http(_) => "HTTP response",
+                    ProbeResponse::Protocol(_) => "Protocol reply",
+                },
+                _ => "Attempt error",
             },
             elapsed: Some(*elapsed),
             detail: match result {
@@ -109,7 +118,37 @@ fn view(outcome: &ProbeOutcome) -> ProbeView<'_> {
     }
 }
 
-fn response_detail(result: &HttpProbeResult) -> String {
+pub(super) fn response_detail(response: &ProbeResponse) -> String {
+    match response {
+        ProbeResponse::Http(result) => http_detail(result),
+        ProbeResponse::Protocol(result) => {
+            let service = result
+                .information
+                .as_ref()
+                .and_then(|info| info.service.as_deref())
+                .unwrap_or("Not identified");
+            let observation = result
+                .information
+                .as_ref()
+                .and_then(|info| info.observation.as_deref())
+                .unwrap_or("");
+            let mut detail = format!(
+                "{}; service: {service}; {observation}; reply: {}",
+                result.evidence.protocol,
+                escape_bytes(
+                    &result.evidence.response,
+                    crate::utils::banner::PREVIEW_BYTES
+                )
+            );
+            if let Some(error) = &result.evidence.error {
+                detail.push_str(&format!("; {error}"));
+            }
+            detail
+        }
+    }
+}
+
+fn http_detail(result: &HttpProbeResult) -> String {
     let mut detail = format!(
         "{} {}; service: {}",
         result.response.version,
@@ -138,6 +177,9 @@ fn response_detail(result: &HttpProbeResult) -> String {
 fn operation(kind: ProbeKind) -> &'static str {
     match kind {
         ProbeKind::HttpHead => "HTTP HEAD /",
+        ProbeKind::TcpBanner => "TCP greeting",
+        ProbeKind::MqttConnect => "MQTT CONNECT",
+        ProbeKind::KafkaApiVersions => "Kafka APIs",
     }
 }
 
@@ -162,12 +204,15 @@ fn summary(outcomes: &[ProbeOutcome]) -> String {
     for outcome in outcomes {
         match outcome {
             ProbeOutcome::Rejected { .. } => rejected += 1,
-            ProbeOutcome::Attempted { result: Ok(_), .. } => responses += 1,
-            ProbeOutcome::Attempted { result: Err(_), .. } => errors += 1,
+            ProbeOutcome::Attempted {
+                result: Ok(response),
+                ..
+            } if response.error().is_none() => responses += 1,
+            ProbeOutcome::Attempted { .. } => errors += 1,
         }
     }
     format!(
-        "Recorded: {}; rejected: {rejected}; HTTP responses: {responses}; errors: {errors}.",
+        "Recorded: {}; rejected: {rejected}; responses: {responses}; errors: {errors}.",
         outcomes.len()
     )
 }

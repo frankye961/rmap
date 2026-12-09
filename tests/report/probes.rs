@@ -1,13 +1,14 @@
 use super::{render_markdown, write_console};
 use crate::assessment::probe_test_support::{fixture, http_fixture};
 use crate::model::PortStatus;
-use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest};
+use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest, ProbeResponse};
 use crate::report::assessment::render_target_assessment;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
 fn request(port: u16) -> ProbeRequest {
     ProbeRequest {
+        tool_call_id: None,
         endpoint: SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 10), port),
         kind: ProbeKind::HttpHead,
         reason: "Investigate an unidentified service".into(),
@@ -26,7 +27,7 @@ fn outcomes() -> Vec<ProbeOutcome> {
         ProbeOutcome::Attempted {
             request: request(9000),
             elapsed: Duration::from_millis(10),
-            result: Ok(response),
+            result: Ok(response.into()),
         },
         ProbeOutcome::Attempted {
             request: request(9001),
@@ -53,7 +54,7 @@ fn both_formats_show_order_status_timing_and_counts_without_promoting_http_statu
     let outcomes = outcomes();
     let before = format!("{outcomes:?}");
     for output in [console(&outcomes), render_markdown(&outcomes)] {
-        assert!(output.contains("Recorded: 3; rejected: 1; HTTP responses: 1; errors: 1."));
+        assert!(output.contains("Recorded: 3; rejected: 1; responses: 1; errors: 1."));
         assert!(output.contains("Rejected"));
         assert!(output.contains("HTTP response"));
         assert!(output.contains("Attempt error"));
@@ -80,7 +81,7 @@ fn untrusted_reasons_errors_and_service_details_cannot_inject_terminal_or_markdo
         *reason = payload.into();
     }
     if let ProbeOutcome::Attempted {
-        result: Ok(response),
+        result: Ok(ProbeResponse::Http(response)),
         ..
     } = &mut outcomes[1]
     {
@@ -146,4 +147,56 @@ fn target_markdown_keeps_follow_up_outcomes_separate_from_filtered_scan_rows_and
     assert!(follow_up.contains("192.0.2.10:9002"));
     assert!(follow_up.contains("HTTP/1.1 401"));
     assert_eq!(format!("{:?}", target.results), measurements);
+}
+
+#[test]
+fn protocol_errors_keep_partial_bytes_and_are_not_reported_as_successful_replies() {
+    use crate::model::service_probe::{ServiceProbeEvidence, ServiceProbeOutcome};
+    let mut request = request(1883);
+    request.kind = ProbeKind::MqttConnect;
+    let outcomes = vec![ProbeOutcome::Attempted {
+        request,
+        elapsed: Duration::from_millis(5),
+        result: Ok(ServiceProbeOutcome {
+            information: None,
+            evidence: ServiceProbeEvidence {
+                protocol: "mqtt".into(),
+                request: vec![0x10],
+                response: vec![0x20, 0xff],
+                error: Some("invalid MQTT reply".into()),
+                elapsed: Duration::from_millis(5),
+            },
+        }
+        .into()),
+    }];
+    let feedback = crate::assessment::active::outcome_feedback(&outcomes[0]);
+    assert_eq!(feedback["response_bytes"], 2);
+    assert_eq!(feedback["error"], "invalid MQTT reply");
+    let markdown = render_markdown(&outcomes);
+    assert!(markdown.contains("MQTT CONNECT"));
+    assert!(markdown.contains("Attempt error"));
+    assert!(markdown.contains("responses: 0; errors: 1"));
+    let ProbeOutcome::Attempted {
+        result: Ok(ProbeResponse::Protocol(result)),
+        ..
+    } = &outcomes[0]
+    else {
+        panic!("Lost protocol evidence")
+    };
+    assert_eq!(result.evidence.response, [0x20, 0xff]);
+}
+
+#[test]
+fn ai_call_identifiers_are_audited_and_escaped_without_labeling_manual_requests_as_ai() {
+    let mut outcomes = outcomes();
+    let ProbeOutcome::Attempted { request, .. } = &mut outcomes[1] else {
+        panic!("Expected attempt")
+    };
+    request.tool_call_id = Some("call|<id>\n".into());
+    let markdown = render_markdown(&outcomes);
+    assert!(markdown.contains("AI tool call call"));
+    assert!(!markdown.contains("<id>"));
+    assert!(!console(&outcomes).contains("call|<id>\n"));
+    assert_eq!(markdown.matches("AI tool call").count(), 1);
+    assert_eq!(console(&outcomes).matches("AI tool call").count(), 1);
 }

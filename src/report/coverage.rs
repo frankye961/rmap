@@ -1,18 +1,18 @@
-//! Coverage of every observed-open TCP port, never a service-safety score.
+//! Coverage of AI-requested protocol probes, never a service-safety score.
 use super::assessment::escape_table_cell;
 use super::constants::ERROR_PREVIEW_BYTES;
 use crate::model::active_probe::{CoverageStatus, ProbeOutcome};
 use crate::model::assessment::TargetAssessment;
 use crate::utils::banner::escape_bytes;
 
-const LIMIT_NOTE: &str = "Coverage is not a safety assessment. HTTP HEAD cannot assess arbitrary protocols; errors and unattempted ports remain unresolved.";
+const LIMIT_NOTE: &str = "Coverage is not a safety assessment. Protocol identification does not test every security property; errors and unattempted ports remain unresolved.";
 
 pub fn print_coverage(target: &TargetAssessment) {
     let Some(coverage) = &target.active_coverage else {
         return;
     };
     println!(
-        "\nActive HTTP coverage: {} observed-open TCP ports",
+        "\nActive probe coverage: {} observed-open TCP ports",
         coverage.ports.len()
     );
     println!("{}", limits(target));
@@ -38,7 +38,7 @@ pub(super) fn render_markdown(target: &TargetAssessment) -> String {
         return String::new();
     };
     let mut output = format!(
-        "\n## Active HTTP coverage\n\nObserved-open TCP ports: {}.\n\n{}\n\n| Port | Coverage | Detail |\n| --- | --- | --- |\n",
+        "\n## Active probe coverage\n\nObserved-open TCP ports: {}.\n\n{}\n\n| Port | Coverage | Detail |\n| --- | --- | --- |\n",
         coverage.ports.len(),
         limits(target)
     );
@@ -64,10 +64,12 @@ fn limits(target: &TargetAssessment) -> String {
     let mut unresolved = 0;
     for port in &coverage.ports {
         match &port.status {
-            CoverageStatus::ExistingHttpResponse => responses += 1,
             CoverageStatus::Outcome { index } => match target.probe_outcomes.get(*index) {
-                Some(ProbeOutcome::Attempted { result: Ok(_), .. }) => responses += 1,
-                Some(ProbeOutcome::Attempted { result: Err(_), .. }) => errors += 1,
+                Some(ProbeOutcome::Attempted {
+                    result: Ok(response),
+                    ..
+                }) if response.error().is_none() => responses += 1,
+                Some(ProbeOutcome::Attempted { .. }) => errors += 1,
                 _ => unresolved += 1,
             },
             _ => unresolved += 1,
@@ -78,7 +80,7 @@ fn limits(target: &TargetAssessment) -> String {
         .map(|value| format!("{} ms", value.as_millis()))
         .unwrap_or_else(|| "incomplete".into());
     format!(
-        "HTTP response evidence: {responses}; attempt errors: {errors}; unresolved/not attempted: {unresolved}. Action limit: {}; session limit: {} ms; per-probe limit: {} ms; elapsed: {elapsed}.",
+        "Response evidence: {responses}; attempt errors: {errors}; unresolved/not attempted: {unresolved}. Action limit: {}; session limit: {} ms; per-probe limit: {} ms; elapsed: {elapsed}.",
         coverage.config.max_actions,
         coverage.config.session_timeout.as_millis(),
         coverage.probe_timeout.as_millis()
@@ -87,11 +89,6 @@ fn limits(target: &TargetAssessment) -> String {
 
 fn describe(status: &CoverageStatus, target: &TargetAssessment) -> (&'static str, String) {
     match status {
-        CoverageStatus::ExistingHttpResponse => (
-            "Existing HTTP evidence",
-            "Completed HTTP/HTTPS HEAD evidence retained in original scan; no duplicate follow-up"
-                .into(),
-        ),
         CoverageStatus::InProgress => (
             "Incomplete",
             "Execution started; no completed outcome (in progress or interrupted)".into(),
@@ -101,8 +98,12 @@ fn describe(status: &CoverageStatus, target: &TargetAssessment) -> (&'static str
             Some(ProbeOutcome::Attempted {
                 result: Ok(result), ..
             }) => (
-                "HTTP response",
-                format!("{} {}", result.response.version, result.response.status),
+                if result.error().is_none() {
+                    "Protocol response"
+                } else {
+                    "Attempt error"
+                },
+                super::probes::response_detail(result),
             ),
             Some(ProbeOutcome::Attempted {
                 result: Err(error), ..

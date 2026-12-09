@@ -58,7 +58,7 @@ fn saved_target_report_contains_follow_up_outcomes_before_the_ai_section() {
     })
     .unwrap();
     let markdown = fs::read_to_string(path).unwrap();
-    assert!(markdown.contains("Recorded: 1; rejected: 1; HTTP responses: 0; errors: 0."));
+    assert!(markdown.contains("Recorded: 1; rejected: 1; responses: 0; errors: 0."));
     assert!(markdown.contains("Active probing disabled"));
     assert!(markdown.find("## Results").unwrap() < markdown.find("## Follow-up probes").unwrap());
     assert!(
@@ -118,10 +118,10 @@ fn active_cli_flow_saves_measurements_coverage_and_ai_unavailability_without_ext
     assert!(markdown.contains("| 23/tcp | Not attempted |"));
     assert!(markdown.contains("AI interpretation was requested but unavailable"));
     assert!(
-        markdown.find("## Results").unwrap() < markdown.find("## Active HTTP coverage").unwrap()
+        markdown.find("## Results").unwrap() < markdown.find("## Active probe coverage").unwrap()
     );
     assert!(
-        markdown.find("## Active HTTP coverage").unwrap()
+        markdown.find("## Active probe coverage").unwrap()
             < markdown.find("## AI interpretation").unwrap()
     );
     assert!(record.finished_at.is_some());

@@ -6,30 +6,43 @@ For build/install instructions, commands, and troubleshooting, see [usage](usage
 
 ## Explicit active assessment
 
-`--ai --active` adds a bounded native HTTP HEAD workflow after scanning. rmap
-accounts for every observed-open TCP endpoint, including identified services,
-reuses existing completed HTTP/HTTPS HEAD evidence, and supplies remaining endpoints
-to DeepSeek in batches of at most 16. The model returns a strict JSON plan with
-exactly one supported request per supplied endpoint; native scope/evidence,
-duplicate, action, and deadline checks decide execution. The planner has no web
-search or arbitrary command tool. Its prompt is `src/ai/prompts/probes.txt`.
-With `--active`, selected IPv4/port endpoints are sent to the configured AI provider
-for planning. Public web queries remain limited to product/version or advisory
-research; target endpoints are not intended as search queries.
+`--ai --active` adds an actual tool-calling conversation after scanning. Every
+observed-open TCP endpoint, including identified services, is offered to DeepSeek
+in batches of at most 16 with bounded service/product/version, banner, and scan
+evidence. The model chooses among `http_head`, `tcp_banner`, `mqtt_connect`, and
+`kafka_api_versions`. Native validation authorizes each exact endpoint/operation;
+the executor records its measured response or error. Results are returned to the
+same conversation with the original provider call IDs before another decision.
+The model may choose a different supported operation on the same endpoint, but
+cannot repeat an endpoint/operation pair within the active session.
 
-Defaults are 64 proposed follow-ups and 60000 ms per target, adjustable through
+This is not a forced JSON checklist or a prompt claiming that probing happened.
+Omissions are never replaced with automatic HTTP calls. Existing scan evidence
+informs the decision but does not suppress an explicitly requested fresh check.
+Only fixed native tools are available; no custom payloads, commands, scripts, MCP,
+web-search tool, or credentials are exposed in this conversation. The prompt is
+`src/ai/prompts/probes.txt`.
+
+Defaults are 64 proposed tool calls and 60000 ms per target, adjustable through
 `--active-max-probes` and `--active-timeout-ms`. Individual probes additionally
-respect `--timeout-ms`. Provider planning uses the earlier of `RMAP_AI_TIMEOUT_MS`
-and the active session deadline. No automatic retries or unlimited proposal loop
-are added. Ports left unattempted remain in coverage with a reason.
+respect `--timeout-ms`. Each batch allows at most eight model turns and sixteen
+calls per turn. Invalid calls consume proposal allowance too. Each provider call
+uses the earlier of `RMAP_AI_TIMEOUT_MS` and the active session deadline. No
+automatic retries or unlimited loop are added. Ports left unattempted remain in
+coverage with a reason; this workflow cannot promise to assess every protocol.
 
-Final interpretation receives actual follow-up evidence and total coverage counts,
-with at most 64 per-port summaries of 512 characters; omitted detail is disclosed.
-It uses the existing bounded research phase and cannot initiate more native probes.
-`--ai` without `--active` keeps its previous interpretation-only behavior.
-HTTP HEAD cannot assess all protocols or establish safety. The complete contract,
-report ordering, exit statuses, and unverified live behavior are documented in
-[bounded active assessment](active-assessment.md).
+With active mode, endpoints and their bounded evidence are sent to the configured
+AI provider. Public web queries in the later interpretation phase remain limited
+to product/version or advisory research; target endpoints are not intended as
+search queries. Final interpretation receives scan evidence plus coverage totals
+and up to 64 per-port follow-up summaries, with bounded observation/response
+previews and omitted detail disclosed. This later research phase cannot initiate
+more native probes. `--ai` alone retains interpretation-only behavior.
+
+Tool-call IDs, reasons, measured outcomes, timing, and gaps appear separately in
+console and Markdown reports. Protocol replies do not establish service safety.
+See [bounded active assessment](active-assessment.md) for limits, exit statuses,
+and live behavior that remains unverified.
 
 ## Configuration
 
@@ -48,8 +61,8 @@ service fields. They cannot establish a product/version or justify a CVE claim.
 MQTT/Kafka probes additionally retain bounded request/reply evidence, separate
 identification elapsed time, and errors; a short escaped response preview enters
 the existing opt-in context. MQTT protocol level and Kafka API version ranges
-are not software release versions. They remain scanner evidence; the separate
-active workflow currently supports HTTP HEAD only.
+are not software release versions. They remain scanner evidence; explicitly enabled active probes keep a separate
+history rather than replacing these measurements.
 
 Completed HTTP HEAD responses also supply an escaped metadata preview of up to
 512 characters, including the request scheme, negotiated HTTP version, status,

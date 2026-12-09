@@ -1,16 +1,77 @@
 //! Proposed assessment actions and their outcomes, separate from scan observations and AI conclusions.
 
 use super::http::HttpProbeResult;
-use serde::Deserialize;
+use super::service_information::ServiceInformation;
+use super::service_probe::ServiceProbeOutcome;
+use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::{Duration, Instant};
 
-/// A fixed operation supported by the future executor, not an arbitrary command or payload.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// A fixed operation supported by the native executor, not an arbitrary command or payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProbeKind {
     /// Plain HTTP HEAD on `/` over TCP; HTTPS is not implied by the destination port.
     HttpHead,
+    TcpBanner,
+    MqttConnect,
+    KafkaApiVersions,
+}
+
+impl ProbeKind {
+    pub const ALL: [Self; 4] = [
+        Self::HttpHead,
+        Self::TcpBanner,
+        Self::MqttConnect,
+        Self::KafkaApiVersions,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::HttpHead => "http_head",
+            Self::TcpBanner => "tcp_banner",
+            Self::MqttConnect => "mqtt_connect",
+            Self::KafkaApiVersions => "kafka_api_versions",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+#[derive(Debug)]
+pub enum ProbeResponse {
+    // Keep ordered outcome records compact while retaining the complete bounded evidence.
+    Http(Box<HttpProbeResult>),
+    Protocol(Box<ServiceProbeOutcome>),
+}
+
+impl From<HttpProbeResult> for ProbeResponse {
+    fn from(value: HttpProbeResult) -> Self {
+        Self::Http(Box::new(value))
+    }
+}
+impl From<ServiceProbeOutcome> for ProbeResponse {
+    fn from(value: ServiceProbeOutcome) -> Self {
+        Self::Protocol(Box::new(value))
+    }
+}
+
+impl ProbeResponse {
+    pub fn information(&self) -> Option<&ServiceInformation> {
+        match self {
+            Self::Http(result) => Some(&result.information),
+            Self::Protocol(result) => result.information.as_ref(),
+        }
+    }
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            Self::Http(_) => None,
+            Self::Protocol(result) if result.information.is_none() => {
+                result.evidence.error.as_deref()
+            }
+            Self::Protocol(_) => None,
+        }
+    }
 }
 
 /// An untrusted proposal. This type does not establish permission to contact its endpoint.
@@ -21,6 +82,9 @@ pub struct ProbeRequest {
     pub kind: ProbeKind,
     /// The proposer's explanation, retained as context rather than execution instructions.
     pub reason: String,
+    /// Provider call identifier assigned by the coordinator, not model-controlled tool arguments.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
 }
 
 /// Identity used for duplicate checks; the proposal's explanation does not change the operation.
@@ -42,8 +106,8 @@ pub enum ProbeOutcome {
     Attempted {
         request: ProbeRequest,
         elapsed: Duration,
-        /// Reuse existing HTTP metadata and identity; an error does not imply a closed port.
-        result: Result<HttpProbeResult, String>,
+        /// Reuse existing protocol evidence and identity; an error does not imply a closed port.
+        result: Result<ProbeResponse, String>,
     },
 }
 
@@ -86,8 +150,19 @@ pub struct OpenPortCoverage {
 
 #[derive(Debug)]
 pub enum CoverageStatus {
-    ExistingHttpResponse,
     InProgress,
     Outcome { index: usize },
     NotAttempted { reason: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct ProbeToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+#[derive(Debug, Clone)]
+pub struct ProbeToolFeedback {
+    pub id: String,
+    pub result: serde_json::Value,
 }

@@ -17,6 +17,7 @@ pub(crate) fn fixture() -> (
 ) {
     let ip = Ipv4Addr::new(192, 0, 2, 10);
     let request = ProbeRequest {
+        tool_call_id: None,
         endpoint: SocketAddrV4::new(ip, 9000),
         kind: ProbeKind::HttpHead,
         reason: "Investigate an unidentified open service".into(),

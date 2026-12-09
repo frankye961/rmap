@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 fn fixture() -> (ProbeRequest, AssessmentSettings, TargetAssessment) {
     let ip = Ipv4Addr::new(192, 0, 2, 10);
     let request = ProbeRequest {
+        tool_call_id: None,
         endpoint: SocketAddrV4::new(ip, 9000),
         kind: ProbeKind::HttpHead,
         reason: "Investigate an unidentified open service".into(),
@@ -180,19 +181,10 @@ fn udp_ack_and_fin_do_not_establish_open_tcp_evidence_even_if_state_is_inconsist
 }
 
 #[test]
-fn a_completed_plain_head_response_prevents_repeating_the_operation() {
+fn automatic_http_evidence_does_not_prevent_a_fresh_ai_session_probe() {
     let (request, settings, mut target) = fixture();
-    // Check every matching observation, not just the first one.
-    let mut completed = ScanResult::new(9000, ScanMode::Tcp, PortStatus::Open, Duration::ZERO);
-    completed.http_response = Some(http_response(false));
-    target.results.push(completed);
-    assert!(
-        validate_probe_request(&request, &settings, &target, true)
-            .unwrap_err()
-            .contains("already recorded")
-    );
-    assert_eq!(target.results.len(), 2);
-    assert!(target.results[1].http_response.is_some());
+    target.results[0].http_response = Some(http_response(false));
+    assert!(validate_probe_request(&request, &settings, &target, true).is_ok());
 }
 
 #[test]

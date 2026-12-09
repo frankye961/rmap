@@ -1,10 +1,10 @@
 //! Coordinate reservation and execution, retaining outcomes separately from scan evidence.
 
 use super::session::reserve_probe_request;
-use crate::model::active_probe::{ProbeKind, ProbeOutcome, ProbeRequest, ProbeSession};
+use crate::model::active_probe::{
+    ProbeKind, ProbeOutcome, ProbeRequest, ProbeResponse, ProbeSession,
+};
 use crate::model::assessment::{AssessmentSettings, TargetAssessment};
-use crate::model::http::HttpProbeResult;
-use crate::scan::execute_http_head;
 use std::future::Future;
 use std::net::SocketAddrV4;
 use std::time::Instant;
@@ -26,12 +26,12 @@ pub async fn execute_probe_request<'a>(
         _target,
         _active_enabled,
         _session,
-        move |endpoint, deadline| async move {
+        move |kind, endpoint, deadline| async move {
             let probe_deadline = Instant::now()
                 .checked_add(_timeout)
                 .unwrap_or(deadline)
                 .min(deadline);
-            execute_http_head(endpoint, probe_deadline).await
+            crate::scan::execute(kind, endpoint, probe_deadline).await
         },
     )
     .await
@@ -44,10 +44,10 @@ pub(super) async fn execute_probe_request_with<'a, F>(
     _target: &'a mut TargetAssessment,
     _active_enabled: bool,
     _session: &mut ProbeSession,
-    _execute_http: impl FnOnce(SocketAddrV4, Instant) -> F,
+    _execute: impl FnOnce(ProbeKind, SocketAddrV4, Instant) -> F,
 ) -> &'a ProbeOutcome
 where
-    F: Future<Output = Result<HttpProbeResult, String>>,
+    F: Future<Output = Result<ProbeResponse, String>>,
 {
     let _outcome =
         match reserve_probe_request(&_request, _settings, _target, _active_enabled, _session) {
@@ -57,11 +57,7 @@ where
             },
             Ok(()) => {
                 let _started = Instant::now();
-                let _result = match _request.kind {
-                    ProbeKind::HttpHead => {
-                        _execute_http(_request.endpoint, _session.deadline).await
-                    }
-                };
+                let _result = _execute(_request.kind, _request.endpoint, _session.deadline).await;
                 ProbeOutcome::Attempted {
                     request: _request,
                     elapsed: _started.elapsed(),

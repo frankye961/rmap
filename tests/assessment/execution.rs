@@ -5,15 +5,19 @@ use crate::assessment::probe_test_support::{fixture, http_fixture};
 use crate::model::PortStatus;
 use crate::model::ScanMode;
 use crate::model::active_probe::{ProbeKey, ProbeOutcome, ProbeRequest, ProbeSession};
+use crate::model::active_probe::{ProbeKind, ProbeResponse};
 use crate::model::assessment::TargetAssessment;
-use crate::model::http::HttpProbeResult;
 use std::cell::Cell;
 use std::future::{Future, Ready, pending, poll_fn, ready};
 use std::net::SocketAddrV4;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
-fn never_execute(_: SocketAddrV4, _: Instant) -> Ready<Result<HttpProbeResult, String>> {
+fn never_execute(
+    _: ProbeKind,
+    _: SocketAddrV4,
+    _: Instant,
+) -> Ready<Result<ProbeResponse, String>> {
     panic!("A rejected proposal must not invoke the executor")
 }
 
@@ -168,11 +172,12 @@ async fn successful_execution_retains_separate_evidence_and_passes_the_original_
             &mut target,
             true,
             &mut session,
-            |passed_endpoint, passed_deadline| {
+            |kind, passed_endpoint, passed_deadline| {
                 calls.set(calls.get() + 1);
+                assert_eq!(kind, ProbeKind::HttpHead);
                 assert_eq!(passed_endpoint, endpoint);
                 assert_eq!(passed_deadline, deadline);
-                ready(Ok(response))
+                ready(Ok(response.into()))
             },
         )
         .await;
@@ -188,7 +193,9 @@ async fn successful_execution_retains_separate_evidence_and_passes_the_original_
         assert_eq!(request.endpoint, endpoint);
         assert_eq!(request.reason, explanation);
         assert!(*elapsed <= total_elapsed);
-        let result = result.as_ref().unwrap();
+        let ProbeResponse::Http(result) = result.as_ref().unwrap() else {
+            panic!("Expected HTTP evidence")
+        };
         assert_eq!(result.response, expected_response);
         assert_eq!(result.information.service.as_deref(), Some("http"));
         assert_eq!(result.observation.as_deref(), Some("Server: Fixture/1.0"));
@@ -215,7 +222,7 @@ async fn failed_execution_keeps_its_attempt_and_cannot_be_retried_with_a_new_rea
             &mut target,
             true,
             &mut session,
-            |_, _| ready(Err(failure.to_string())),
+            |_, _, _| ready(Err(failure.to_string())),
         )
         .await;
         let ProbeOutcome::Attempted {
@@ -226,6 +233,7 @@ async fn failed_execution_keeps_its_attempt_and_cannot_be_retried_with_a_new_rea
         };
         assert_eq!(result.as_ref().unwrap_err(), failure);
         let retry_request = ProbeRequest {
+            tool_call_id: None,
             endpoint: request.endpoint,
             kind: request.kind,
             reason: "Try again with a different explanation".into(),
@@ -273,9 +281,9 @@ async fn cancellation_keeps_the_reservation_without_inventing_a_completed_outcom
         &mut target,
         true,
         &mut session,
-        |_, _| {
+        |_, _, _| {
             calls.set(calls.get() + 1);
-            pending::<Result<HttpProbeResult, String>>()
+            pending::<Result<ProbeResponse, String>>()
         },
     ));
     // Poll once until the injected executor waits, then simulate caller cancellation.

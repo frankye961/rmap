@@ -96,19 +96,9 @@ fn present_active_target(
         .enable_all()
         .build()
         .map_err(|error| format!("Could not initialize active-assessment runtime: {error}"))?;
+    let mut agent = ai::probes::ProbeAgent::new(ai_config);
     runtime.block_on(assessment::active::assess_target(
-        active,
-        settings,
-        target,
-        |endpoints, deadline| async move {
-            match ai_config {
-                Some(config) => ai::probes::propose(config, endpoints, deadline).await,
-                None => Err(
-                    "AI configuration unavailable; no active probe was authorized by a model plan"
-                        .into(),
-                ),
-            }
-        },
+        active, settings, target, &mut agent,
     ))?;
     drop(runtime);
     report::print_coverage(target);

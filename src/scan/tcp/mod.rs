@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 
 mod banner;
+pub(super) use banner::read_banner;
 mod service;
 
 pub(super) async fn scan_port(target: SocketAddr, timeout: Duration) -> ScanResult {

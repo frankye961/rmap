@@ -1,7 +1,7 @@
 use super::render_markdown;
-use crate::assessment::probe_test_support::fixture;
+use crate::assessment::probe_test_support::{fixture, http_fixture};
 use crate::model::active_probe::{
-    ActiveCoverage, ActiveProbeConfig, CoverageStatus, OpenPortCoverage,
+    ActiveCoverage, ActiveProbeConfig, CoverageStatus, OpenPortCoverage, ProbeOutcome,
 };
 use std::time::Duration;
 
@@ -9,6 +9,11 @@ use std::time::Duration;
 fn coverage_reports_every_open_endpoint_and_gaps_without_claiming_service_safety() {
     let (_, _, mut target, _) = fixture();
     assert!(render_markdown(&target).is_empty());
+    target.probe_outcomes.push(ProbeOutcome::Attempted {
+        request: crate::assessment::probe_test_support::fixture().0,
+        elapsed: Duration::ZERO,
+        result: Ok(http_fixture().into()),
+    });
     target.active_coverage = Some(ActiveCoverage {
         config: ActiveProbeConfig {
             max_actions: 1,
@@ -20,7 +25,7 @@ fn coverage_reports_every_open_endpoint_and_gaps_without_claiming_service_safety
         ports: vec![
             OpenPortCoverage {
                 port: 9000,
-                status: CoverageStatus::ExistingHttpResponse,
+                status: CoverageStatus::Outcome { index: 0 },
             },
             OpenPortCoverage {
                 port: 9001,
