@@ -1,8 +1,8 @@
 # Native probe contract, model adapters, and service coverage
 
-The working tree extends the 2.0.0 release with a shared native probe interface
-and all nine operations already implemented in the scanner. Historical release
-notes describe the earlier released behavior; this guide describes current source.
+rmap 2.1.0 introduces a shared native probe interface and exposes all nine
+operations already implemented in the scanner to model-directed follow-up.
+Historical release notes describe earlier versions; this guide describes 2.1.0.
 It does not claim support for every protocol, provider, or deployment variant.
 
 ## Two independent extension points

@@ -1,6 +1,6 @@
 # rmap
 
-Current version: **2.0.0**.
+Current version: **2.1.0**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -43,13 +43,13 @@ implemented; policy evaluation, machine-readable export, and comparison remain p
 | Markdown reports | Opt-in report per completed target, with full scan counts, confirmed-open ports (including unidentified services), and optional AI interpretation |
 | AI research | Optional AI interpretation with Brave web evidence and optional local advisories |
 
-Release **2.0.0** adds explicitly enabled AI-directed protocol probes and readable
-explanations of their outcomes. The model chooses fixed native tools and receives
-measured feedback; Rust enforces scope, open-port evidence, budgets, and deadlines.
-Original scan observations remain independent of probing and interpretation.
-Service coverage is finite and further fixes remain planned; this release does
-not imply that every service or security property can be assessed. See the
-[assessment guide](docs/active-assessment.md) and [release notes](docs/releases/2.0.0.md).
+Release **2.1.0** unifies model-selectable service probes behind a shared Rust
+trait and registry, exposing all nine existing native operations to AI follow-up.
+It separates active coordination into smaller modules and isolates provider-only
+request options from general orchestration. Scope, evidence, budget, and deadline
+guards remain native Rust decisions. Other service families and multi-provider or
+multi-model routing remain future work. See the
+[probe architecture guide](docs/probe-architecture.md) and [release notes](docs/releases/2.1.0.md).
 
 `--ai --active` exposes registered native tools through a shared `ServiceProbe` trait:
 HTTP/HTTPS HEAD, TCP greeting collection, MQTT CONNECT, Kafka ApiVersions,
@@ -204,6 +204,7 @@ and the [recorded console example](docs/examples.md).
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
 | [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and Markdown reports |
+| [2.1.0 release notes](docs/releases/2.1.0.md) | Shared native probe contract, nine model-selectable operations, smaller coordination modules, and provider boundaries |
 | [2.0.0 release notes](docs/releases/2.0.0.md) | Bounded AI-directed native probes, measured feedback, explanatory reports, and remaining limitations |
 | [1.1.0 release notes](docs/releases/1.1.0.md) | Open-port Markdown reports, saved AI interpretation, pinned Rust, and portable Codex workflows |
 | [1.0.0 release notes](docs/releases/1.0.0.md) | Markdown assessment reports, CLI behavior, validation, and limits |
