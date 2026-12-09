@@ -19,6 +19,7 @@ uncertainty and model interpretation remain distinct.
 - [Project layout](project-layout.md): module map, constants and offline tests.
 - [Assessment record](assessment-record.md): run/target capture, worker metadata, failure semantics, and per-target Markdown reports.
 - [Bounded active assessment](active-assessment.md): `--ai --active`, protocol-specific AI tool calls, measured feedback, and native execution, every-open-TCP-port coverage, stored outcomes, failure semantics, and reporting limits.
+- [2.0.0 release notes](releases/2.0.0.md): bounded AI-directed native probes, measured feedback, explanatory reports, and known limitations.
 - [1.1.0 release notes](releases/1.1.0.md): open-port tables, saved AI interpretation, pinned Rust, and portable Codex workflows.
 - [1.0.0 release notes](releases/1.0.0.md): Markdown reports, CLI wiring, validation, and remaining evidence-export work.
 - [0.8.2 release notes](releases/0.8.2.md): port hints, MQTT/Kafka probes, development experiment, and limits.
