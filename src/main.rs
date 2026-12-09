@@ -47,11 +47,72 @@ fn run(config: &cli::CliConfig) -> Result<(), String> {
     let ai_config = load_ai_config(config.use_ai);
     let port_strings: Vec<String> = record.settings.ports.iter().map(u16::to_string).collect();
     let ports: Vec<&str> = port_strings.iter().map(String::as_str).collect();
+    if let Some(active) = config.active {
+        return assessment::capture_targets_with_processing(
+            &mut record,
+            |address, settings| scan_target(address, settings, &ports),
+            |run_id, version, settings, target| {
+                present_active_target(
+                    config,
+                    active,
+                    (run_id, version, settings),
+                    target,
+                    ai_config.as_ref(),
+                )
+            },
+            |_, _| Ok(()),
+        );
+    }
     assessment::capture_targets(
         &mut record,
         |address, settings| scan_target(address, settings, &ports),
         |record, target| present_target(config, record, target, ai_config.as_ref()),
     )
+}
+
+fn present_active_target(
+    config: &cli::CliConfig,
+    active: model::active_probe::ActiveProbeConfig,
+    context: (&str, &str, &model::assessment::AssessmentSettings),
+    target: &mut TargetAssessment,
+    ai_config: Option<&ai::config::AiConfig>,
+) -> Result<(), String> {
+    let (run_id, version, settings) = context;
+    let export = save_target_report(
+        config.report_dir.as_deref(),
+        run_id,
+        version,
+        settings,
+        target,
+    );
+    report::print_results(
+        &target.target.to_string(),
+        &target.results,
+        config.open_only,
+        config.mode,
+    );
+    let path = export?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("Could not initialize active-assessment runtime: {error}"))?;
+    let mut agent = ai::probes::ProbeAgent::new(ai_config);
+    runtime.block_on(assessment::active::assess_target(
+        active, settings, target, &mut agent,
+    ))?;
+    drop(runtime);
+    report::print_coverage(target);
+    report::print_probe_outcomes(&target.probe_outcomes);
+    if let Some(path) = path.as_deref() {
+        assessment::export::append_report_section(path, &report::render_active_sections(target))?;
+    }
+    finish_target_report(path.as_deref(), true, || match ai_config {
+        Some(config) => ai::service::analyze_assessment(config, target),
+        None => Err(
+            "AI configuration unavailable; measured results and active coverage are retained"
+                .into(),
+        ),
+    })
 }
 
 fn present_target(
@@ -63,6 +124,7 @@ fn present_target(
     let export_result = save_assessment_report(config.report_dir.as_deref(), record, target);
     let address = target.target.to_string();
     report::print_results(&address, &target.results, config.open_only, config.mode);
+    report::print_probe_outcomes(&target.probe_outcomes);
     // Keep measured results visible even if saving failed, then stop before AI or another target.
     let report_path = export_result?;
     finish_target_report(report_path.as_deref(), config.use_ai, || match ai_config {
@@ -101,21 +163,27 @@ fn save_assessment_report(
     record: &AssessmentRecord,
     target: &TargetAssessment,
 ) -> Result<Option<PathBuf>, String> {
-    let Some(directory) = directory else {
-        return Ok(None);
-    };
-    let markdown = report::assessment::render_target_assessment(
+    save_target_report(
+        directory,
         &record.run_id,
         &record.tool_version,
         &record.settings,
         target,
-    );
-    let path = assessment::export::save_target_report(
-        directory,
-        &record.run_id,
-        target.target,
-        &markdown,
-    )?;
+    )
+}
+
+fn save_target_report(
+    directory: Option<&Path>,
+    run_id: &str,
+    version: &str,
+    settings: &model::assessment::AssessmentSettings,
+    target: &TargetAssessment,
+) -> Result<Option<PathBuf>, String> {
+    let Some(directory) = directory else {
+        return Ok(None);
+    };
+    let markdown = report::assessment::render_target_assessment(run_id, version, settings, target);
+    let path = assessment::export::save_target_report(directory, run_id, target.target, &markdown)?;
     eprintln!("Assessment report saved to {}", path.display());
     Ok(Some(path))
 }

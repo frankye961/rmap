@@ -4,6 +4,52 @@
 
 For build/install instructions, commands, and troubleshooting, see [usage](usage.md). The [recorded example](examples.md) contains a complete recorded TCP run, including source links; expand its console-output section to view it.
 
+## Explicit active assessment
+
+`--ai --active` adds an actual tool-calling conversation after scanning. Every
+observed-open TCP endpoint, including identified services, is offered to DeepSeek
+in batches of at most 16 with bounded service/product/version, banner, and scan
+evidence. The model chooses among `http_head`, `tcp_banner`, `mqtt_connect`, and
+`kafka_api_versions`. Native validation authorizes each exact endpoint/operation;
+the executor records its measured response or error. Results are returned to the
+same conversation with the original provider call IDs before another decision.
+The model may choose a different supported operation on the same endpoint, but
+cannot repeat an endpoint/operation pair within the active session.
+
+This is not a forced JSON checklist or a prompt claiming that probing happened.
+Omissions are never replaced with automatic HTTP calls. Existing scan evidence
+informs the decision but does not suppress an explicitly requested fresh check.
+Only fixed native tools are available; no custom payloads, commands, scripts, MCP,
+web-search tool, or credentials are exposed in this conversation. The prompt is
+`src/ai/prompts/probes.txt`.
+
+Defaults are 64 proposed tool calls and 60000 ms per target, adjustable through
+`--active-max-probes` and `--active-timeout-ms`. Individual probes additionally
+respect `--timeout-ms`. Each batch allows at most eight model turns and sixteen
+calls per turn. Invalid calls consume proposal allowance too. Each provider call
+uses the earlier of `RMAP_AI_TIMEOUT_MS` and the active session deadline. No
+automatic retries or unlimited loop are added. Ports left unattempted remain in
+coverage with a reason; this workflow cannot promise to assess every protocol.
+
+With active mode, endpoints and their bounded evidence are sent to the configured
+AI provider. Public web queries in the later interpretation phase remain limited
+to product/version or advisory research; target endpoints are not intended as
+search queries. Final interpretation receives scan evidence plus coverage totals
+with up to 64 endpoint coverage references and 64 ordered follow-up records,
+including earlier failures and later alternative checks. Shared explanations state
+what was attempted, received, and processed, plus unverified attack-surface review
+areas and operation limits. Previews and omitted records are disclosed. This later
+research phase cannot initiate more native probes. `--ai` alone retains interpretation-only behavior.
+
+Tool-call IDs, reasons, measured outcomes, timing, and gaps appear separately in
+console and Markdown reports. Coverage shows endpoint evidence counts;
+percentage scoring is deferred. The final prompt
+requests specific active-probe findings and evidence-supported defensive review
+areas without fabricating a compromise probability. Protocol replies do not
+establish service safety.
+See [bounded active assessment](active-assessment.md) for limits, exit statuses,
+and live behavior that remains unverified.
+
 ## Configuration
 
 Set `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` for DeepSeek. `RMAP_AI_BASE_URL` optionally overrides the API endpoint. Add `RMAP_SEARCH_API_KEY` for [Brave Search](https://api-dashboard.search.brave.com/api-reference/web/search/get); the DeepSeek key alone does not provide browsing. Missing search credentials produce an explicit research notice. `RMAP_AI_TIMEOUT_MS` limits the complete research session and defaults to 60000 milliseconds; each search has a timeout of at most 15 seconds. Existing configurations with 15000 milliseconds may need a higher timeout for multiple model/tool calls.
@@ -21,7 +67,8 @@ service fields. They cannot establish a product/version or justify a CVE claim.
 MQTT/Kafka probes additionally retain bounded request/reply evidence, separate
 identification elapsed time, and errors; a short escaped response preview enters
 the existing opt-in context. MQTT protocol level and Kafka API version ranges
-are not software release versions. No active AI tools are added by this work.
+are not software release versions. They remain scanner evidence; explicitly enabled active probes keep a separate
+history rather than replacing these measurements.
 
 Completed HTTP HEAD responses also supply an escaped metadata preview of up to
 512 characters, including the request scheme, negotiated HTTP version, status,
@@ -30,8 +77,8 @@ preview marker disclose missing data. The assessment retains the captured bytes
 independently of this preview and parsed product/version fields. Cookies,
 credential headers, and redirect-location headers are not selected for capture.
 See [service evidence and bounds](service-identification.md#http-candidate-selection-and-evidence).
-This enriches the existing opt-in interpretation; it does not let the model
-execute network probes.
+This enriches interpretation-only context. Native follow-up execution requires
+the separate explicit `--active` option described above.
 
 Supported SMTP greetings supply structured service, product, and version fields to the existing AI context when included in its observation limit. For example, `220 mail.example.test ESMTP Exim 4.98` supplies `smtp`, `Exim`, and `4.98`; a Postfix greeting without a version leaves that field unknown. These fields are self-reported banner observations, and missing versions must not be invented. SMTP identification itself is passive and does not enable AI or trigger provider calls.
 

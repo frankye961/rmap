@@ -1,7 +1,8 @@
 //! HTTP and HTTPS response probes for open TCP candidate ports.
 
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::future::Future;
+use std::net::{SocketAddr, SocketAddrV4};
+use std::time::{Duration, Instant};
 
 use reqwest::{
     Client, Request, StatusCode, Version,
@@ -17,7 +18,7 @@ use crate::utils::banner::{PREVIEW_BYTES, escape_bytes};
 mod constants;
 mod evidence;
 
-use constants::{HTTP_PORTS, HTTPS_PORTS};
+use constants::{HTTP_DEADLINE_ERROR, HTTP_PORTS, HTTPS_PORTS};
 
 /// Decide whether an open port is a candidate for a plain HTTP probe.
 ///
@@ -31,12 +32,15 @@ pub(super) fn is_https_candidate(_port: u16) -> bool {
     HTTPS_PORTS.contains(&_port)
 }
 
-fn client(timeout: Duration) -> Result<Client, reqwest::Error> {
+fn client_builder(timeout: Duration) -> reqwest::ClientBuilder {
     Client::builder()
         .timeout(timeout)
         .redirect(Policy::none())
         .no_proxy()
-        .build()
+}
+
+fn client(timeout: Duration) -> Result<Client, reqwest::Error> {
+    client_builder(timeout).build()
 }
 
 fn https_head_request(client: &Client, target: SocketAddr) -> Result<Request, reqwest::Error> {
@@ -90,6 +94,63 @@ pub async fn probe(
         response.headers(),
         is_https,
     ))
+}
+
+/// Execute a reserved plain HTTP `HEAD /`, independently of candidate-port hints.
+/// The caller must pass the reservation gate first. Recheck the session deadline
+/// before connecting and enforce it throughout I/O, with redirects and proxies disabled.
+/// Retain bounded response metadata without reading a response body or changing scan results.
+pub(crate) async fn execute_http_head(
+    _target: SocketAddrV4,
+    _deadline: Instant,
+) -> Result<HttpProbeResult, String> {
+    execute_http_head_with(_target, _deadline, |_client, _request| async move {
+        let _response = _client.execute(_request).await?;
+        Ok(response_result(
+            _response.version(),
+            _response.status(),
+            _response.headers(),
+            false,
+        ))
+    })
+    .await
+}
+
+/// Inject the exchange in offline tests; request preparation and deadline enforcement stay shared.
+async fn execute_http_head_with<F>(
+    _target: SocketAddrV4,
+    _deadline: Instant,
+    _exchange: impl FnOnce(Client, Request) -> F,
+) -> Result<HttpProbeResult, String>
+where
+    F: Future<Output = Result<HttpProbeResult, reqwest::Error>>,
+{
+    let _remaining_time = _deadline
+        .checked_duration_since(Instant::now())
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or(HTTP_DEADLINE_ERROR)?;
+    let _client = client_builder(_remaining_time)
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|error| format!("HTTP client initialization failed: {error}"))?;
+    let _sock_target = SocketAddr::V4(_target);
+    let _req = head_request(&_client, _sock_target)
+        .map_err(|error| format!("HTTP HEAD request preparation failed: {error}"))?;
+
+    if Instant::now() >= _deadline {
+        return Err(HTTP_DEADLINE_ERROR.into());
+    }
+    let _tokio_deadline = tokio::time::Instant::from_std(_deadline);
+
+    let _result =
+        tokio::time::timeout_at(_tokio_deadline, async { _exchange(_client, _req).await })
+            .await
+            .map_err(|_| HTTP_DEADLINE_ERROR.to_string())?;
+    // A ready future may finish on the same poll that reaches the timeout.
+    if Instant::now() >= _deadline {
+        return Err(HTTP_DEADLINE_ERROR.into());
+    }
+    _result.map_err(|error| format!("HTTP HEAD request failed: {error}"))
 }
 
 /// Keep bounded response evidence even when its Server header cannot be interpreted.

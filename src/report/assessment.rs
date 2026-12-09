@@ -17,6 +17,7 @@ pub fn render_target_assessment(
     ));
     _report.push_str(&render_summary(&target.results));
     _report.push_str(&render_results(&target.results));
+    _report.push_str(&super::render_active_sections(target));
     _report
 }
 

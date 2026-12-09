@@ -10,7 +10,7 @@ const READ_CHUNK_BYTES: usize = 64;
 const MAX_BANNER_BYTES: usize = 512;
 pub(super) const PASSIVE_GREETING_WAIT: Duration = Duration::from_millis(200);
 
-pub(super) async fn read_banner(
+pub(in crate::scan) async fn read_banner(
     stream: impl AsyncRead + Unpin,
     timeout: Duration,
 ) -> (String, Option<Vec<u8>>) {

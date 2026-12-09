@@ -1,6 +1,6 @@
 # rmap
 
-Current version: **1.1.0**.
+Current version: **2.0.0**.
 
 rmap is my research project in networking and cybersecurity. It began as a way
 to learn Rust and network programming and has grown into a network scanner
@@ -43,12 +43,24 @@ implemented; policy evaluation, machine-readable export, and comparison remain p
 | Markdown reports | Opt-in report per completed target, with full scan counts, confirmed-open ports (including unidentified services), and optional AI interpretation |
 | AI research | Optional DeepSeek interpretation with Brave web evidence and optional local advisories |
 
-Release **1.1.0** focuses Markdown tables on confirmed-open ports and includes
-the optional AI interpretation, retrieved sources, and availability status.
-The measured section is saved before AI runs, preserving observations if AI fails.
-It also pins Rust 1.100.1 and adds portable project context and Codex workflow skills.
-Full structured records and raw evidence remain in memory. See the
-[assessment guide](docs/assessment-record.md) and [release notes](docs/releases/1.1.0.md).
+Release **2.0.0** adds explicitly enabled AI-directed protocol probes and readable
+explanations of their outcomes. The model chooses fixed native tools and receives
+measured feedback; Rust enforces scope, open-port evidence, budgets, and deadlines.
+Original scan observations remain independent of probing and interpretation.
+Service coverage is finite and further fixes remain planned; this release does
+not imply that every service or security property can be assessed. See the
+[assessment guide](docs/active-assessment.md) and [release notes](docs/releases/2.0.0.md).
+
+`--ai --active` gives the model four bounded native tools: HTTP HEAD, TCP greeting
+collection, MQTT CONNECT, and Kafka ApiVersions. It sees measured service evidence,
+chooses appropriate tools, receives their actual results, and can request a different
+supported check. Every observed-open TCP port appears in coverage, including gaps
+when the model stops or limits are reached. Reports retain model tool-call IDs and
+execution outcomes separately from scan results, explaining each attempt, response,
+processing result, possible attack-surface review area, and untested properties.
+Coverage is shown as evidence counts; percentage scoring is deferred. No HTTP request is synthesized
+to fill an omission. Coverage never establishes that a service is safe. See
+[active assessment and limits](docs/active-assessment.md).
 
 Port hints retain their separate `PORT HINT` column; only validated replies
 populate `SERVICE`. Supported identification remains finite. See the
@@ -156,6 +168,20 @@ Add `--ai` to request interpretation after measured results. Configure a local
 `RMAP_AI_API_KEY` and `RMAP_AI_MODEL` configure DeepSeek;
 `RMAP_SEARCH_API_KEY` separately enables Brave web research.
 
+For authorized active follow-ups, add `--active` explicitly:
+
+```bash
+rmap --tcp --target 192.0.2.10 --ports 22,80,1883,9000 --timeout-ms 1000 \
+  --ai --active --active-max-probes 64 --active-timeout-ms 60000 --report-dir reports
+```
+
+Create the report directory first, or omit `--report-dir`. TCP connect and SYN
+are supported. The action and total-session limits apply per target, and
+`--timeout-ms` also caps each follow-up. Every open TCP port appears in coverage,
+including any port left unattempted when a limit is reached. `--ai` alone remains
+interpretation-only; active follow-ups are sequential. Rebuild/reinstall after
+source changes to update an existing `rmap` command.
+
 The scanner and measured report work independently of AI. Model conclusions and
 search snippets are candidates for verification. Credentials must stay out of
 source control, reports, and logs. See [AI configuration and data flow](docs/ai-integration.md)
@@ -171,6 +197,7 @@ and the [recorded console example](docs/examples.md).
 | [Recorded example](docs/examples.md) | Anonymized scan and historical AI output, preserved with limitations |
 | [Architecture](docs/architecture.md) | Scan flow, separation of measurements and interpretation |
 | [Assessment capture](docs/assessment-record.md) | Run identity, target execution, failure retention, and Markdown reports |
+| [2.0.0 release notes](docs/releases/2.0.0.md) | Bounded AI-directed native probes, measured feedback, explanatory reports, and remaining limitations |
 | [1.1.0 release notes](docs/releases/1.1.0.md) | Open-port Markdown reports, saved AI interpretation, pinned Rust, and portable Codex workflows |
 | [1.0.0 release notes](docs/releases/1.0.0.md) | Markdown assessment reports, CLI behavior, validation, and limits |
 | [0.8.2 release notes](docs/releases/0.8.2.md) | Broader service coverage, supervised AI-development experiment, validation, and limits |

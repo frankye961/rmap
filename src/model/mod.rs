@@ -1,5 +1,6 @@
 //! Structured scan measurements and separate AI analysis data.
 
+pub mod active_probe;
 mod ai;
 pub mod assessment;
 pub mod http;

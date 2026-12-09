@@ -59,6 +59,16 @@ service information, bounded active HTTP response metadata, MQTT/Kafka probe evi
 presentation only. SYN, ACK, and FIN remain methods over TCP; the existing
 model preserves that distinction.
 
+Follow-up actions use a separate `TargetAssessment.probe_outcomes` list, initialized
+empty for every target. The execution coordinator appends completed rejections,
+HTTP/protocol responses, and attempt errors in order without replacing `ScanResult` data.
+Console and Markdown presentation show these in a separate section when populated.
+`--ai --active` explicitly enables bounded AI tool calls and native protocol
+execution. `active_coverage` records effective limits and accounts for every
+observed-open TCP endpoint, including incomplete or unattempted ones. The original
+measured report is saved before planning; active sections are appended before the
+final interpretation. See [bounded active assessment](active-assessment.md).
+
 ## Completion, errors, and timestamps
 
 A target start timestamp precedes its scan attempt. Its finish timestamp is
@@ -101,6 +111,7 @@ interrupted write can leave incomplete output; crash recovery is not implemented
 - `assessment/export.rs`: create new files, write Markdown, and clean up detected partial writes.
 - `report/assessment.rs`: summarize all observations and render confirmed-open port rows.
 - `report/assessment_ai.rs`: render separate AI interpretation, sources, and availability state.
+- `report/probes.rs`: summarize and safely render separate follow-up outcomes in console and Markdown.
 - `main.rs`: provide the existing scanner, progress, reporting, and optional AI
   callbacks. The assessment settings drive method, target scope, ports, timeout,
   and requested concurrency; display filtering remains a presentation choice.

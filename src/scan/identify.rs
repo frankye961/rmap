@@ -80,7 +80,7 @@ pub(super) fn has_service_identification(banner: &[u8]) -> bool {
     identify_service(banner).is_some()
 }
 
-fn identify_service(banner: &[u8]) -> Option<ServiceInformation> {
+pub(super) fn identify_service(banner: &[u8]) -> Option<ServiceInformation> {
     identify_ssh(banner)
         .or_else(|| identify_http(banner))
         .or_else(|| identify_ftp(banner))

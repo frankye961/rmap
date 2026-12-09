@@ -4,7 +4,7 @@
 
 rmap is a Rust networking and cybersecurity learning/research project, inspired
 by Nmap and evolving toward an AI-assisted **defensive assessment harness**.
-The repository is `https://github.com/frankye961/rmap.git`. Keep the scanner and
+The repository is `https://github.com/rmap-security/rmap.git`. Keep the scanner and
 the harness in this application; do not introduce a Python service, workspace
 split, database, dashboard, or distributed agents without an explicit task.
 
@@ -14,6 +14,23 @@ than agreeing automatically. When asked to review, inspect the saved file first.
 When asked only to define functions, add signatures, necessary imports, module
 declarations, and clearly unfinished compiling bodies; do not fill in core logic.
 The assistant normally handles requested boilerplate, wiring, tests, and docs.
+
+Before each implementation step, explain the objective, why it is next in the
+current milestone, the proposed design and relevant tradeoffs, the files/scope
+to change, and how the result will be verified. Give concise design reasoning
+in plain language so the owner can assess the direction before code changes.
+Distinguish assistant-handled boilerplate from core logic the owner will write.
+This explanation does not authorize extra implementation beyond the request.
+
+Current priority: finish the native bounded active-probing workflow before
+building MCP integration, a Python script runner, or external-tool loading.
+The native workflow now exposes HTTP HEAD, TCP greeting, MQTT CONNECT, and Kafka
+ApiVersions through actual Rig tool calls, measured feedback, and finite model
+turns. Continue validating this lifecycle before expanding tools: explicit opt-in,
+eligibility, duplicates, budgets/deadlines, execution, evidence, and reporting.
+Contracts and guardrails alone do not mean
+active probing is complete. Existing tool-repository scaffolding stays intact;
+further tooling work is deferred unless the owner explicitly changes priorities.
 
 - Implement only the explicitly requested task; preserve unrelated user edits.
 - Prefer simple functions, structs, and enums. Each function should have one
@@ -76,8 +93,9 @@ The assistant normally handles requested boilerplate, wiring, tests, and docs.
   not prove filtering. UDP/FIN silence is open-or-filtered. ACK resets mean
   unfiltered, not open or closed. Local failures remain undetermined.
 - Optional Rig/DeepSeek interpretation and bounded Brave web research use existing
-  configuration. Only `--ai` enables them. AI currently interprets completed scan
-  evidence; it does not actively probe or execute attacks. Service/version/CVE
+  configuration. `--ai` alone interprets completed scan evidence. `--ai --active`
+  additionally enables bounded AI-selected native protocol tools with measured
+  feedback for observed-open TCP endpoints; it does not execute attacks. Service/version/CVE
   matches are hypotheses for verification, not proven exploitability.
 - Assessment records retain run ID/version, wall-clock timestamps, resolved scope,
   settings, actual worker limits, observations, and partial target failures.
@@ -91,12 +109,76 @@ The assistant normally handles requested boilerplate, wiring, tests, and docs.
   after displaying measured results. Failed/unattempted targets produce no report.
 - Markdown is not a lossless export. Timestamps/full raw evidence export, import,
   multi-position policy evaluation, remediation comparison, OS fingerprinting,
-  and model-directed bounded probes remain later work unless current code proves otherwise.
+  and additional protocol-specific model-directed probes remain later work.
+- Native probe contracts live in `model/active_probe.rs`. The deterministic
+  `assessment/validation.rs` gate requires explicit permission, exact selected scope,
+  a completed successful target scan, and confirmed-open TCP connect/SYN evidence.
+  `assessment/execution.rs` reserves before calling `scan/follow_up.rs`; completed
+  rejections, HTTP/protocol evidence, errors, and timing are stored separately in
+  `TargetAssessment.probe_outcomes`. Original measurements are unchanged.
+- `assessment/active.rs` offers every unique open TCP port to the model, with bounded
+  service/product/version/banner context, in batches of at most 16. `ai/probes.rs`
+  registers four fixed Rig function tools and returns actual executor results to
+  the same conversation with original call/provider identifiers. The model can
+  select another supported operation after feedback. Do not replace omissions
+  with HTTP or treat a prompt's claim as evidence of execution.
+- Per-target defaults: 64 proposed calls and 60000 ms active time; `--timeout-ms`
+  also caps each probe. Each batch allows eight model turns, sixteen calls per
+  turn, 32 KiB decoded responses and 128 KiB outgoing history. Invalid proposals
+  consume proposal allowance; accepted operations additionally reserve native
+  budget. Limits are never raised implicitly. Endpoint/operation duplicates are
+  blocked within the active session; initial scan evidence informs but does not
+  suppress an explicitly requested fresh check.
+- Native tools accept only endpoint and bounded reason, not payloads, credentials,
+  commands, URLs or custom paths. HTTP HEAD disables proxies, redirects and retries.
+  TCP greeting collection sends no application data. MQTT/Kafka reuse their existing
+  bounded protocol probes. Model-provided instructions cannot expand tool authority.
+- `active_coverage` accounts for every open TCP port, including identified services,
+  errors, rejections, omissions and interrupted execution. Call IDs are assigned
+  from the provider transcript by the coordinator and retained in reports. Changing
+  a call ID/reason does not bypass duplicate checks. Coverage never means safety.
+- Reservations are not refunded on error or cancellation. In-progress cancellation
+  does not fabricate a completed outcome; reusing a target with active history is
+  rejected. Resume, signal handling, and crash recovery are not implemented.
+- Measured Markdown is saved before active work; coverage/outcome sections precede
+  final interpretation. AI failures keep measurements. Final interpretation gets
+  totals, at most 64 endpoint coverage references and 64 ordered follow-up records,
+  disclosing omissions, and has no native probe tools. Tests use scripted tool conversations/injected exchanges
+  and virtual clocks; live provider/protocol interoperability remains unverified.
+  See [bounded active assessment](docs/active-assessment.md).
 
 Future AI work should explain potential attack categories, prerequisites, evidence,
 impact, and mitigations for authorized defensive assessment. Do not invent a
 percentage chance of compromise. Active/disruptive testing is not authorized by
 the project's general direction; implement/run it only for an explicitly scoped task.
+
+## Planned Python assessment tools
+
+The Python-tool repository is `https://github.com/rmap-security/rmap-tools`.
+It currently contains documentation and interface examples, not executable tools.
+The owner wants personally written Python assessment scripts that rmap can use
+manually or expose to the model as registered tools.
+Keep Rust as the coordinator; this does not imply moving AI orchestration into
+a Python service or replacing the scanner.
+
+The proposed starting design is a locally installed, pinned repository revision,
+per-tool manifests, structured JSON input/output over stdin/stdout, and diagnostic
+messages on stderr. Manual and model-requested calls should share the same Rust
+runner, validation, time/output limits, and evidence recording. The model selects
+registered tool identifiers and validated arguments, not arbitrary shell commands
+or script paths. Preserve script identity/version and distinguish observations
+from interpretation in recorded results.
+
+Treat the first scripts as trusted owner-written code. Validating their arguments
+does not enforce where arbitrary Python code can connect; stronger enforcement
+would require process/network isolation. MCP is an optional later interoperability
+adapter, not an execution sandbox. First prove one manually invoked tool, such as
+reviewing HTTP evidence already collected by rmap, before model integration.
+
+The script integration is a future direction, not implemented functionality or
+authorization to install/run tools or add MCP dependencies now.
+Continue the native bounded-probe contract and its validation first. See
+[bounded active assessment](docs/active-assessment.md).
 
 ## Source map and tests
 

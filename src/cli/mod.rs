@@ -10,6 +10,10 @@ mod ports;
 mod targets;
 
 use crate::model::ScanMode;
+use crate::model::active_probe::ActiveProbeConfig;
+use crate::settings::{
+    DEFAULT_ACTIVE_MAX_PROBES, DEFAULT_ACTIVE_TIMEOUT_MS, MAX_ACTIVE_TIMEOUT_MS,
+};
 use crate::settings::{DEFAULT_CONCURRENCY, DEFAULT_TIMEOUT_MS, MAX_CONCURRENCY};
 pub use config::CliConfig;
 pub use help::usage;
@@ -22,6 +26,9 @@ struct Options {
     exclude_ports_seen: bool,
     timeout: Option<Duration>,
     use_ai: bool,
+    active: bool,
+    active_max_probes: Option<usize>,
+    active_timeout: Option<Duration>,
     concurrency: Option<usize>,
     mode: Option<ScanMode>,
     use_syn: bool,
@@ -47,6 +54,27 @@ impl Options {
             "--ack" => set_flag(&mut self.use_ack, flag),
             "--fin" => set_flag(&mut self.use_fin, flag),
             "--ai" => set_flag(&mut self.use_ai, flag),
+            "--active" => set_flag(&mut self.active, flag),
+            "--active-max-probes" => {
+                let value = next_value(args, flag)?
+                    .parse::<usize>()
+                    .map_err(|_| "--active-max-probes must be an integer from 1 to 65535")?;
+                if !(1..=usize::from(u16::MAX)).contains(&value) {
+                    return Err("--active-max-probes must be between 1 and 65535".into());
+                }
+                set_once(&mut self.active_max_probes, value, flag)
+            }
+            "--active-timeout-ms" => {
+                let value = next_value(args, flag)?
+                    .parse::<u64>()
+                    .map_err(|_| "--active-timeout-ms must be a positive integer")?;
+                if !(1..=MAX_ACTIVE_TIMEOUT_MS).contains(&value) {
+                    return Err(format!(
+                        "--active-timeout-ms must be between 1 and {MAX_ACTIVE_TIMEOUT_MS}"
+                    ));
+                }
+                set_once(&mut self.active_timeout, Duration::from_millis(value), flag)
+            }
             "--report-dir" => {
                 let value = next_value(args, flag)?;
                 if value.trim().is_empty() || value.starts_with("--") {
@@ -129,6 +157,17 @@ impl Options {
         } else {
             self.mode.unwrap_or(ScanMode::Tcp)
         };
+        if self.active && !self.use_ai {
+            return Err(
+                "--active requires --ai; --ai alone never enables active follow-up probes".into(),
+            );
+        }
+        if self.active && !matches!(mode, ScanMode::Tcp | ScanMode::Syn) {
+            return Err("--active requires TCP connect or SYN scan evidence".into());
+        }
+        if !self.active && (self.active_max_probes.is_some() || self.active_timeout.is_some()) {
+            return Err("Active probe limits require --active".into());
+        }
         Ok(CliConfig {
             target: self.target.ok_or("Missing --target")?,
             ports: self
@@ -140,6 +179,12 @@ impl Options {
                 .unwrap_or(Duration::from_millis(DEFAULT_TIMEOUT_MS)),
             mode,
             use_ai: self.use_ai,
+            active: self.active.then_some(ActiveProbeConfig {
+                max_actions: self.active_max_probes.unwrap_or(DEFAULT_ACTIVE_MAX_PROBES),
+                session_timeout: self
+                    .active_timeout
+                    .unwrap_or(Duration::from_millis(DEFAULT_ACTIVE_TIMEOUT_MS)),
+            }),
             concurrency: self.concurrency.unwrap_or(DEFAULT_CONCURRENCY),
             report_dir: self.report_dir,
         })
